@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import DirPicker from '../components/DirPicker.vue'
 import { api, fmtDur, fmtSize, fmtTime, waitTask, type CacheInfo, type FailedFile, type OrganizeResult, type SkipSummary, type HistoryItem, type Plan, type LastScan, type PlanItem, type ScanDirResult, type ScanPending, type Source, type Stats, type Tag, type Unwritable, type Video } from '../api'
+import { withBase, mediaUrl } from '../base'
 import { isFnosHost, pickDirFromHost } from '../fnos'
 import { toast, toastEach } from '../toast'
 import { nextThemeMode, setThemeMode, themeMode, THEME_LABEL, type ThemeMode } from '../theme'
@@ -781,7 +782,7 @@ function uploadOne(f: File): Promise<void> {
     const fd = new FormData()
     fd.append('file', f)
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', '/api/upload')
+    xhr.open('POST', withBase('/api/upload'))
     xhr.withCredentials = true
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) item.pct = Math.round((e.loaded / e.total) * 100) }
     xhr.onload = () => {
@@ -1278,6 +1279,7 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  { v: '1.4.5', text: '桌面图标改走飞牛统一网关：用 HTTPS 域名打开飞牛桌面时，视频整理能直接在窗口里打开，不再白屏（原因是 HTTPS 页面不允许内嵌 HTTP 服务）；直连 IP+端口、手机 App、Windows 桌面端访问方式不变。' },
   { v: '1.4.1', text: '首次使用更安全：默认口令 admin / admin1234 登录后，会先要求设置自己的密码，改完才让进（网页和手机 App 都一样）；上传加了两道路径校验，文件名里的 ../ 和奇怪的目录参数会被挡掉。' },
   { v: '1.4.0', text: '手机 App 适配平板设备：跟随设备旋转（手机也不再锁竖屏）；横屏时视频库变成多列网格；设置页改成「左边导航 + 右边内容」的主从分栏，上传下载也在右侧直接展开；整理页改成左右两栏，左边勾选标签组、右边看目标路径与视频清单；各页面内容限宽居中，底部弹层限宽。' },
   { v: '1.3.9', text: '扫描不再互相打架：同时点好几次扫描会排队、一个跑完再跑下一个，不会再出现「唯一约束冲突」这种失败；排队中的任务可以取消，重复点同一个扫描不会重复排队而是直接复用。源文件夹和标签的目标文件夹都加了检查——源文件夹之间不能重叠、也不能放进标签目录里，标签目录不能放进源文件夹里、标签之间也不能重叠，标签的目标文件夹改成必填（建标签时会自动预填一个建议路径）。每个源文件夹和每个标签现在各自记录「上次扫描时间 + 结果」，扫完还会逐条告诉你每个目录发现了多少、有没有变化。设置页改成两列独立排布，卡片不会再被拉成一样高、中间留一大片空白；顺手修好「开了 GPU 转码后编码器下拉框显示空白」的问题。' },
@@ -1646,9 +1648,9 @@ function onResize() {
                 :style="{ paddingTop: libViews[g.k].pad + 'px', minHeight: libViews[g.k].totalH ? libViews[g.k].totalH + 'px' : undefined }"
               >
               <div v-for="v in libViews[g.k].items" :key="v.id" class="vcard" :class="{ sel: sel.has(v.id) }" @click="openVideo(v)">
-              <div class="vthumb" :style="v.thumb_url ? { backgroundImage: `url(${v.thumb_url})` } : {}">
+              <div class="vthumb" :style="v.thumb_url ? { backgroundImage: `url(${mediaUrl(v.thumb_url)})` } : {}">
                 <span class="pick" @click.stop="toggleSel(v.id)"><Icon name="check" :size="12" /></span>
-                <a class="dl" :href="`/api/videos/${v.id}/raw?download=1`" :download="v.filename" title="下载到本机" @click.stop>
+                <a class="dl" :href="withBase(`/api/videos/${v.id}/raw?download=1`)" :download="v.filename" title="下载到本机" @click.stop>
                   <Icon name="download" :size="14" />
                 </a>
                 <button class="del" title="删除" @click.stop="openDelVideo([v.id], [v.filename])">
@@ -1846,7 +1848,7 @@ function onResize() {
           </div>
           <div class="grid">
             <div v-for="h in history" :key="h.id" class="vcard" @click="router.push({ path: '/', query: { v: String(h.id) } })">
-              <div class="vthumb" :style="h.thumb_url ? { backgroundImage: `url(${h.thumb_url})` } : {}">
+              <div class="vthumb" :style="h.thumb_url ? { backgroundImage: `url(${mediaUrl(h.thumb_url)})` } : {}">
                 <button class="vdel" title="删除这条记录" @click.stop="delHist(h.id)"><Icon name="close" :size="13" /></button>
                 <span class="vwhen">{{ h.watched_at ? fmtTime(h.watched_at) : '—' }}</span>
                 <span class="prog"><i :style="{ width: histPct(h) + '%' }" /></span>
@@ -2088,7 +2090,7 @@ function onResize() {
             <div class="card">
               <div class="card-head"><h2>项目信息</h2></div>
               <div class="card-body">
-                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.1' }}</span></div>
+                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.5' }}</span></div>
                 <div class="kv"><span class="k">项目仓库</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter" target="_blank" rel="noopener">mdjbn/video-sorter</a></span></div>
                 <div class="kv"><span class="k">问题反馈</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter/issues" target="_blank" rel="noopener">GitHub Issues</a></span></div>
                 <div class="kv"><span class="k">开源许可</span><span class="v">MIT</span></div>
@@ -2163,7 +2165,7 @@ function onResize() {
             v-for="a in appDl.apps"
             :key="a.name"
             class="app-dl-row"
-            :href="a.url"
+            :href="withBase(a.url)"
             :download="a.name"
           >
             <span class="ico"><Icon name="download" :size="16" /></span>

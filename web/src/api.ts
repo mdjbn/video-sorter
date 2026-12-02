@@ -1,5 +1,7 @@
 /** 后端接口封装：同源 /api，cookie 登录态。 */
 
+import { withBase } from './base'
+
 export type Video = {
   id: number
   path: string
@@ -283,7 +285,7 @@ export function onApiError(fn: (status: number) => void) {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) }
   if (init.body && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json'
-  const res = await fetch(`/api${path}`, { credentials: 'include', ...init, headers })
+  const res = await fetch(`${withBase('/api')}${path}`, { credentials: 'include', ...init, headers })
   if (res.status === 204) return undefined as T
   const text = await res.text()
   let data: any = null
@@ -325,7 +327,7 @@ export const api = {
   settings: () => get<{ settings: Record<string, any>; defaults: Record<string, any> }>('/settings'),
   saveSettings: (patchBody: Record<string, any>) => put<{ ok: boolean; settings: Record<string, any> }>('/settings', patchBody),
   /** 备份设置：返回下载地址（带 cookie 直接下载 JSON 文件） */
-  exportSettingsUrl: () => '/api/settings/export',
+  exportSettingsUrl: () => withBase('/api/settings/export'),
   /** 导入设置：把备份的 JSON 套回来 */
   importSettings: (payload: any) => post<ImportResult>('/settings/import', payload),
   info: () => get<Info>('/info'),

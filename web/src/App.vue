@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Login from './components/Login.vue'
 import Icon from './components/Icon.vue'
+import { withBase } from './base'
 import { api, onApiError } from './api'
 import { toastState } from './toast'
 
@@ -27,7 +28,7 @@ async function loadPromo() {
   } catch { /* 拿不到就当没关过 */ }
   promoDismissed.value = false
   try {
-    const r = await fetch('/api/app/apk')
+    const r = await fetch(withBase('/api/app/apk'))
     const j = await r.json()
     promoApps.value = j.apps || []
     if (j.releases) promoReleases.value = j.releases
@@ -91,7 +92,7 @@ defineExpose({ user })
     <a
       v-if="promoApk"
       class="promo-btn"
-      :href="promoApk.url"
+      :href="withBase(promoApk.url)"
       :download="promoApk.name"
     >下载 App</a>
     <a v-else class="promo-btn" :href="promoReleases" target="_blank" rel="noopener">下载 App</a>

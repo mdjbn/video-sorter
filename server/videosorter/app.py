@@ -55,7 +55,16 @@ def default_web_dir() -> Path | None:
     return None
 
 
-def create_app(cfg: Config | None = None, web_dir: Path | str | None = None) -> FastAPI:
+def create_app(cfg: Config | None = None, web_dir: Path | str | None = None,
+               url_prefix: str | list[str] = "") -> FastAPI:
+    """建应用。
+
+    url_prefix：走 fnOS 统一网关时，宿主会把 `/app/<包名>/…` 原样转发过来（不去前缀），
+    这里在 ASGI 层把它剥掉，后面所有路由、静态资源、SPA 兜底都不需要知道前缀的存在。
+    可以传多个（逗号分隔或列表）：飞牛网关给的前缀有「带点包名」和「点换横线的 fnDomain」
+    两种写法，两个都配上就不会因为宿主版本不同而 404。
+    直连端口访问时该参数为空，行为与以前完全一致。
+    """
     cfg = cfg or Config()
     wd = Path(web_dir) if web_dir else default_web_dir()
     st = init(cfg, wd)
@@ -119,6 +128,38 @@ def create_app(cfg: Config | None = None, web_dir: Path | str | None = None) -> 
                   lifespan=lifespan)
     app.state.cfg = cfg
     app.state.web_dir = wd
+    app.state.url_prefix = url_prefix
+
+    if isinstance(url_prefix, str):
+        _raw_prefixes = url_prefix.split(",")
+    else:
+        _raw_prefixes = list(url_prefix or [])
+    # 长的排前面：/app/com-videosorter-app 先于 /app/com 匹配，避免剥半截
+    _prefixes = sorted({p.strip().rstrip("/") for p in _raw_prefixes if p and p.strip()},
+                       key=len, reverse=True)
+    if _prefixes:
+        # fnOS 网关把 /app/<包名>/xxx 原样转进来，这里统一剥掉前缀；
+        # 只认「恰好等于前缀」或「前缀 + /」，避免 /app/xxxfoo 被误剥。
+        # 同时认 X-Forwarded-Prefix：不同版本的飞牛网关给的前缀写法不一样
+        # （带点的包名 / 把点换成横线的 fnDomain），两个都配进 _prefixes 即可。
+        @app.middleware("http")
+        async def _strip_url_prefix(request, call_next):
+            path = request.scope.get("path", "")
+            cands = list(_prefixes)
+            fwd = (request.headers.get("x-forwarded-prefix") or "").strip().rstrip("/")
+            if fwd:
+                cands.insert(0, fwd)
+            for p in cands:
+                if p and (path == p or path.startswith(p + "/")):
+                    new_path = path[len(p):] or "/"
+                    request.scope["path"] = new_path
+                    # 记下命中的前缀：SPA 兜底要按它注入 <base href>，否则相对资源会算错
+                    request.scope["vs_prefix"] = p
+                    raw = request.scope.get("raw_path")
+                    if isinstance(raw, (bytes, bytearray)):
+                        request.scope["raw_path"] = new_path.encode("utf-8")
+                    break
+            return await call_next(request)
 
     for mod in API_ROUTERS:
         app.include_router(mod.router)
@@ -142,12 +183,29 @@ def create_app(cfg: Config | None = None, web_dir: Path | str | None = None) -> 
                             status_code=exc.status_code)
 
     if wd and (wd / "index.html").exists():
+        _index_html = (wd / "index.html").read_text(encoding="utf-8")
+        # 走 fnOS 网关时页面挂在 /app/<前缀>/ 下，而构建产物用的是相对路径（vite base './'）。
+        # 注入 <base href="前缀/"> 后，相对资源与 vue-router 的 history 基准都会跟着前缀走，
+        # 宿主给的地址带不带结尾斜杠都能正常加载 —— 飞牛自家应用也是这么做的。
+        _index_cache: dict[str, str] = {}
+
+        def _index_for(prefix: str) -> str:
+            if not prefix:
+                return _index_html
+            cached = _index_cache.get(prefix)
+            if cached is None:
+                tag = f'<base href="{prefix}/">'
+                cached = (_index_html.replace("<head>", "<head>" + tag, 1)
+                          if "<head>" in _index_html else tag + _index_html)
+                _index_cache[prefix] = cached
+            return cached
+
         assets = wd / "assets"
         if assets.exists():
             app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
-        def spa(full_path: str):
+        def spa(full_path: str, request: Request):
             if full_path.startswith("api/"):
                 raise HTTPException(404, "接口不存在")
             # HTML 一律不缓存：重装/升级后浏览器必须拿到新的 index.html 与新的资源哈希，
@@ -157,7 +215,8 @@ def create_app(cfg: Config | None = None, web_dir: Path | str | None = None) -> 
             if full_path and target.is_file() and str(target).startswith(str(wd.resolve())):
                 headers = no_cache if target.suffix.lower() in {".html", ".m3u8"} else None
                 return FileResponse(target, headers=headers)
-            return FileResponse(wd / "index.html", headers=no_cache)
+            prefix = str(request.scope.get("vs_prefix", "") or "")
+            return HTMLResponse(_index_for(prefix), headers=no_cache)
     else:
         @app.get("/", include_in_schema=False)
         def placeholder():

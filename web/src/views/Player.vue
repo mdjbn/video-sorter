@@ -5,6 +5,7 @@ import {
   api, ApiError, basename, fmtDur, fmtSize, fmtTime, waitTask,
   type FailedFile, type OrganizeResult, type Plan, type PlanItem, type SkipSummary, type Tag, type Unwritable, type Video,
 } from '../api'
+import { withBase, mediaUrl } from '../base'
 import { toast } from '../toast'
 import { nextThemeMode, setThemeMode, themeIcon, themeMode, THEME_LABEL } from '../theme'
 import Icon from '../components/Icon.vue'
@@ -150,7 +151,7 @@ const pct = computed(() => (duration.value > 0 ? (curTime.value / duration.value
 const posterStyle = computed(() => {
   const v = current.value
   if (!v) return {}
-  if (v.thumb_url) return { backgroundImage: `url(${v.thumb_url})` }
+  if (v.thumb_url) return { backgroundImage: `url(${mediaUrl(v.thumb_url)})` }
   const h = ((v.id * 47) % 360 + 200) % 360
   return { backgroundImage: `linear-gradient(150deg, hsl(${h} 28% 26%), hsl(${(h + 40) % 360} 24% 14%))` }
 })
@@ -240,7 +241,8 @@ async function startPlayback(v: Video) {
   if (info.mode === 'direct' && info.url) {
     playMode.value = 'direct'
     if (info.warning) toast(info.warning)
-    el.src = info.url
+    // 后端给的是站内绝对路径（/api/videos/<id>/raw），走 fnOS 网关时要补上前缀
+    el.src = withBase(info.url)
     el.playbackRate = effSpeed.value
     el.load()
     if (seekTarget !== null) {
@@ -296,7 +298,7 @@ async function attachHls(videoId: number, start = 0) {
   hlsActive.value = true
   hlsStart.value = start
   hlsAvail.value = start
-  const url = `/api/videos/${videoId}/hls/s${Math.floor(start)}/index.m3u8`
+  const url = withBase(`/api/videos/${videoId}/hls/s${Math.floor(start)}/index.m3u8`)
   if (el.canPlayType('application/vnd.apple.mpegurl')) {
     el.src = url
   } else {
@@ -473,7 +475,7 @@ function downloadCurrent() {
   const v = current.value
   if (!v) return
   const a = document.createElement('a')
-  a.href = `/api/videos/${v.id}/raw?download=1`
+  a.href = withBase(`/api/videos/${v.id}/raw?download=1`)
   a.download = v.filename
   document.body.appendChild(a)
   a.click()
@@ -1261,7 +1263,7 @@ defineExpose({ selectVideo })
           >
             <div
               class="pl-thumb"
-              :style="v.thumb_url ? { backgroundImage: `url(${v.thumb_url})` } : {}"
+              :style="v.thumb_url ? { backgroundImage: `url(${mediaUrl(v.thumb_url)})` } : {}"
             >
               <div class="eq"><i /><i /><i /></div>
               <span v-if="v.organized" class="pl-ok"><Icon name="check" :size="9" /></span>

@@ -1,12 +1,12 @@
 {
     ".url": {
-        "videosorter.Application": {
+        "com.videosorter.app.Application": {
             "title": "视频整理",
             "icon": "images/icon_{0}.png",
             "type": "iframe",
-            "protocol": "http",
-            "port": "${ui_port}",
-            "url": "/",
+            "url": "/app/com-videosorter-app",
+            "gatewaySocket": "videosorter.sock",
+            "gatewayPrefix": "/app/com-videosorter-app",
             "allUsers": false,
             "control": {
                 "accessPerm": "readonly"

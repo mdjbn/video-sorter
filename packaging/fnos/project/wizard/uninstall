@@ -30,7 +30,7 @@
       },
       {
         "type": "tips",
-        "helpText": "<strong>注意：</strong>选择「删除所有数据」时，只会删除本应用的数据目录（@appdata/videosorter）与它自己的上传目录（@appshare/videosorter），不会删除你自己添加的源文件夹里的视频。"
+        "helpText": "<strong>注意：</strong>选择「删除所有数据」时，只会删除本应用的数据目录（@appdata/com.videosorter.app）与它自己的上传目录（@appshare/com.videosorter.app），不会删除你自己添加的源文件夹里的视频。"
       }
     ]
   }

@@ -122,6 +122,28 @@ def _serve(app, host: str, port: int, log_level: str) -> None:
                 pass
 
 
+def _serve_uds(app, uds_path: str, log_level: str) -> None:
+    """额外监听一个 unix socket（fnOS 统一网关走这个口子）。
+
+    为什么放线程里：uvicorn 的 Server.serve() 会抢进程信号处理器，两个 Server 跑在
+    同一个事件循环里会互相覆盖；TCP 那个留在主线程保持原样，这里开一条守护线程单独跑。
+    lifespan 必须关掉 —— 否则封面迁移、目录登记、HLS 清理线程会被跑第二遍。
+    """
+    import uvicorn
+
+    p = Path(uds_path)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if p.exists() or p.is_socket():
+            p.unlink()  # 上次异常退出留下的死 socket，不删掉会 bind 失败
+    except OSError as e:  # noqa: BLE001
+        logging.getLogger("videosorter").warning("清理旧 socket 失败（%s）：%s", p, e)
+    try:
+        uvicorn.run(app, uds=str(p), log_level=log_level, lifespan="off")
+    except Exception as e:  # noqa: BLE001 - 网关挂了不该拖死主服务
+        logging.getLogger("videosorter").warning("unix socket 监听失败（%s）：%s", p, e)
+
+
 def main(argv: list[str] | None = None) -> int:
     _safe_stdio()
     parser = argparse.ArgumentParser(prog="videosorter", description=f"{APP_NAME} 本地视频整理服务")
@@ -130,6 +152,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", default=None, help="数据目录（数据库/缩略图/转码缓存）")
     parser.add_argument("--web-dir", default=None, help="网页端构建产物目录（默认自动查找 web/dist）")
     parser.add_argument("--open", action="store_true", help="启动后自动打开浏览器")
+    parser.add_argument("--uds", default=None,
+                        help="额外监听一个 unix socket（fnOS 统一网关用，如 /path/app.sock）")
+    parser.add_argument("--url-prefix", default="",
+                        help="反向代理/网关加在路径前面的前缀，如 /app/com.videosorter.app（会被自动剥离）")
     parser.add_argument("--reload", action="store_true", help="开发模式：代码改动自动重启")
     parser.add_argument("--log-level", default="info")
     args = parser.parse_args(argv)
@@ -146,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     host, port = cfg.get("host") or "0.0.0.0", int(cfg.get("port") or 8080)
-    app = create_app(cfg, web_dir)
+    app = create_app(cfg, web_dir, url_prefix=args.url_prefix)
     url = f"http://{'127.0.0.1' if host in {'0.0.0.0', '::'} else host}:{port}/"
     print(f"\n  {APP_NAME} {__version__}")
     print(f"  网页端：{url}")
@@ -161,6 +187,11 @@ def main(argv: list[str] | None = None) -> int:
             webbrowser.open(url)
         except Exception:  # noqa: BLE001
             pass
+    if args.uds:
+        import threading
+        print(f"  网关：unix socket {args.uds}" + (f"（前缀 {args.url_prefix}）" if args.url_prefix else ""))
+        threading.Thread(target=_serve_uds, args=(app, args.uds, args.log_level),
+                         name="uds-server", daemon=True).start()
     _serve(app, host, port, args.log_level)
     return 0
 

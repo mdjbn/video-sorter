@@ -2,17 +2,22 @@
 # VideoSorter fnOS 生命周期脚本：start / stop / status / restart
 set -u
 
-APP_DIR="${TRIM_APPDEST:-/var/apps/videosorter/target}"
-VAR_DIR="${TRIM_PKGVAR:-/var/apps/videosorter/var}"
+APP_DIR="${TRIM_APPDEST:-/var/apps/com.videosorter.app/target}"
+VAR_DIR="${TRIM_PKGVAR:-/var/apps/com.videosorter.app/var}"
 # 端口优先级：安装/配置向导里填的 ui_port > 应用中心给的 TRIM_SERVICE_PORT > 默认 8610
 PORT="${ui_port:-${TRIM_SERVICE_PORT:-8610}}"
 case "$PORT" in
     ''|*[!0-9]*) PORT=8610 ;;
 esac
+# fnOS 统一网关：宿主把 https://<域名>/app/com.videosorter.app/… 原样转发到这个 unix socket。
+# 直连端口（http://nas:18610/）照旧保留，手机 App / Windows 桌面端 / Docker 都走它。
+UDS_PATH="${APP_DIR}/videosorter.sock"
+URL_PREFIX="/app/com-videosorter-app,/app/com.videosorter.app"
 LOG_FILE="${VAR_DIR}/info.log"
 PID_FILE="${VAR_DIR}/app.pid"
 # 上传落盘目录：优先用 data-share 声明的共享目录，其次变量目录
-SHARE_PATH="${TRIM_DATA_SHARE_PATHS%%:*}"
+SHARE_PATH="${TRIM_DATA_SHARE_PATHS:-}"
+SHARE_PATH="${SHARE_PATH%%:*}"
 UPLOAD_DIR="${SHARE_PATH:-${VAR_DIR}/uploads}"
 
 mkdir -p "$VAR_DIR" "$UPLOAD_DIR" 2>/dev/null
@@ -54,6 +59,8 @@ start_process() {
         --port "$PORT" \
         --data-dir "$VAR_DIR" \
         --web-dir "$APP_DIR/webdist" \
+        --uds "$UDS_PATH" \
+        --url-prefix "$URL_PREFIX" \
         >> "$LOG_FILE" 2>&1 &
     local pid=$!
     printf "%s" "$pid" > "$PID_FILE"
