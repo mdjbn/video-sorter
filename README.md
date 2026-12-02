@@ -134,6 +134,10 @@ bash packaging/fnos/build.sh
 > 打 fpk 前请先清空 `dist/android/`：脚本会把那个目录里的 `videosorter-*.apk` 全部塞进包里，
 > 留着旧版本会让包白白大一圈（也见过匹配不到时打出个 3.7 MB 的空包）。
 
+> 提交飞牛应用中心要求 `.fpk` 带**开发者签名**（`fnpack` 1.3.3 起支持）。证书一次性签发后放在
+> `packaging/fnos/signing/`（私钥已 gitignore），`build.sh` 会自动带上 `--key --cert`；
+> 没有证书时会退回不签名（只能本机手动装，过不了审核）。完整步骤见 [docs/build.md](docs/build.md) 第 8 节。
+
 安装：fnOS「应用中心」→ 手动安装 → 选择 `videosorter.fpk` → 等待启动完成，
 桌面会出现「视频整理」图标，也可以直接访问 `http://<NAS>:8610`。
 
