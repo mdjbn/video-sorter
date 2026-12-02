@@ -179,7 +179,7 @@ Windows 上 `effective_ids=True` 抛异常后连普通判定也没跑到，导�
 | `e2e.yml` | push main / PR | 起服务 + Puppeteer 真实浏览器 **22 项**断言 | ✅ |
 | `android.yml` | push main（android/**）/ 手动 | 单测 + `assembleRelease`（签名校验）→ APK artifact | ✅ |
 | `windows.yml` | 手动 / 由 Release 调用 | PyInstaller sidecar + Tauri 打包 → NSIS/MSI | ✅ |
-| `fnos.yml` | 手动 / 由 Release 调用 | `fnpack build` → `.fpk` | ✅ |
+| `fnos.yml` | 手动 / 由 Release 调用 | `fnpack build` → `.fpk`（**从 secrets 还原开发者证书并签名**，产物校验 `META-INF/signature.json`） | ✅ |
 | `release.yml` | tag `v*` | 汇总上面全部产物发 Release | ✅ |
 
 ### 本地工具与自检（2026-12-03）
