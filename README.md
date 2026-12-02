@@ -21,25 +21,15 @@
 
 ## 下载 / 安装
 
-安装包都在 [Releases](https://github.com/mdjbn/video-sorter/releases) 里，按你的设备挑：
+[Releases](https://github.com/mdjbn/video-sorter/releases)
 
-| 你要装的 | 下载文件 | 说明 |
-| --- | --- | --- |
-| fnOS / Linux 服务器 | `run.sh`（源码运行）、`videosorter-<版本>-x86.fpk` / `-arm.fpk`（fnOS 应用中心） | 一个后端给三端用；fpk 装完在应用中心点开即可 |
-| Docker / NAS | `1045188196/videosorter:<版本>`（Docker Hub）或 `ghcr.io/mdjbn/video-sorter:<版本>` | 多架构镜像（amd64 / arm64），见下面「启动（Docker）」 |
-| Windows 单机使用 | `VideoSorter-<版本>-x64-setup.exe`（NSIS）或 `VideoSorter-<版本>-x64.msi` | 内嵌 Python 服务与网页端，双击即用 |
-| 安卓手机 | `videosorter-<版本>-arm64-v8a.apk` / `-armeabi-v7a.apk` | 统一签名的正式包，可直接覆盖升级（需允许「安装未知应用」） |
-
-当前版本 **v1.4.5**（桌面图标改走飞牛统一网关，HTTPS 桌面里点开不再白屏；`.fpk` 带开发者签名；应用包名改为 `com.videosorter.app`）。
-
-> **从 1.4.1 及更早版本升级到 1.4.5+**：应用包名从 `videosorter` 改成了 `com.videosorter.app`，**不能覆盖升级**。
+> **fnOS 包从 1.4.1 及更早版本升级到 1.4.5+**：应用包名从 `videosorter` 改成了 `com.videosorter.app`，**不能覆盖升级**。
 > 请先在应用中心卸载旧版（卸载时选「保留数据」），再装新的 `.fpk`，向导里端口填原来那个，数据目录不受影响。
 
 > 安卓包从 **1.3.4** 起改用固定证书签名，以后升级可直接覆盖安装。**已经装了 1.3.4 之前旧包的手机，需要卸载一次再装**（旧包是每次构建随机签名，装不上新包）。
 
-> 手机端连接同一台服务器：打开 App →「扫描局域网」或手填 `http://<服务器IP>:8080` → 登录。
-> 默认账号是 `admin` / `admin1234`，**但首次登录会先要求你设置自己的密码**（网页端和 App 一样），
-> 改完才进主界面 —— 默认口令谁都知道，不让它一直挂在公网上。
+> 手机端连接同一台服务器：打开 App →「扫描局域网」或手填 `http://<服务器IP>:端口` → 登录。
+> 默认账号是 `admin` / `admin1234`，**但首次登录会先要求你设置自己的密码**。
 
 ## 功能
 
@@ -83,25 +73,13 @@ chmod +x run.sh          # 拷贝到服务器后常见 Permission denied，先�
 ./run.sh --port 8080     # 自定义端口
 ```
 
-打开 `http://<服务器IP>:8080`，默认账号 **admin / admin1234**，首次登录会强制你先设置一个新密码，改完才进主界面。
+打开 `http://<服务器IP>:8080`，默认账号 **admin / admin1234**。
 
 ### 启动（Windows）
 
 ```bat
 run.bat
 ```
-
-或者手动：
-
-```bash
-cd server
-python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\python -m videosorter --web-dir ..\web\dist
-```
-
-### 安装向导（fnOS）
-
-安装 fpk 时向导会让你填写**服务端口**（默认 8610），装好后应用中心「打开」会自动使用该端口；卸载时可以选择**保留数据**（重装后继续用）或**删除所有数据**（只清应用自己的数据库与上传目录，不碰你的源文件夹）。详见 `docs/build.md` 第 9 节。
 
 ### 启动（Docker）
 
@@ -113,10 +91,6 @@ docker run -d --name videosorter \
   1045188196/videosorter:latest
 ```
 
-镜像由 CI 构建并同时推到 Docker Hub 与 GHCR（同一内容，每次发版出 `linux/amd64` + `linux/arm64` 两个架构，
-也可以本地 `docker build -f packaging/docker/Dockerfile -t videosorter:dev .`）。
-`/data` 放数据库、封面、HLS 缓存和手机上传，**必须持久化**；手机 App 的「扫描局域网」在 bridge 网络下
-发现的是容器 IP，要用 `--network host` 或让手机手填 `http://<NAS IP>:8080`。
 compose、环境变量、目录权限等完整说明见 [packaging/docker/README.md](packaging/docker/README.md)。
 
 ## 使用流程
@@ -127,43 +101,17 @@ compose、环境变量、目录权限等完整说明见 [packaging/docker/README
 4. 侧栏切到「整理」→ 取消不想动的标签 → 点「开始整理」。
 5. 文件会移动到标签对应文件夹；要反悔就在「整理记录」里撤销。
 
-## 装成 fnOS 应用（.fpk）
-
-打包脚本会把后端、网页端和运行时依赖一起塞进 fnOS 应用包，装完在桌面上就是一个图标，
-不用开终端、不用 Docker、不用手动建 venv。
+## fnOS 应用（.fpk）
 
 ```bash
 bash packaging/fnos/build.sh
 # 产物：dist/fnos/videosorter-<版本>-x86.fpk（约 30 MB）
-# 想打 arm 包：VS_ARCH=arm bash packaging/fnos/build.sh
+# 打 arm 包：VS_ARCH=arm bash packaging/fnos/build.sh
 ```
 
-> 打 fpk 前请先清空 `dist/android/`：脚本会把那个目录里的 `videosorter-*.apk` 全部塞进包里，
-> 留着旧版本会让包白白大一圈（也见过匹配不到时打出个 3.7 MB 的空包）。
-
-> 提交飞牛应用中心要求 `.fpk` 带**开发者签名**（`fnpack` **1.3.3** 起支持，[下载](https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64)）。
-> 证书一次性签发后放在 `packaging/fnos/signing/`（私钥已 gitignore），`build.sh` 检测到 `developer.key` + `developer.crt` 就自动带 `--key --cert`；
-> 没有证书时退回不签名（只能本机手动装，过不了审核）。
-> **CI 也签名**：把这两份文件 base64 存进仓库 secrets `FNOS_SIGN_KEY_BASE64` / `FNOS_SIGN_CERT_BASE64`，
-> `fnos.yml` 打包前还原证书、打完校验 `META-INF/signature.json` 存在再清私钥。完整步骤见 [docs/build.md](docs/build.md) 第 8 节。
-
-安装：fnOS「应用中心」→ 手动安装 → 选 `videosorter-<版本>-x86.fpk` → 向导里填服务端口（默认 `8610`）→ 等启动完成，
-桌面会出现「视频整理」图标，也可以直接访问 `http://<NAS>:端口`。
-
-安装后的位置与行为：
-
-| 项目 | 位置 / 说明 |
-| --- | --- |
-| 程序 | `/var/apps/com.videosorter.app/target`（含 `videosorter/`、`vendor/`、`webdist/`、`videosorter.sock`） |
-| 数据（数据库、缩略图、HLS 缓存） | `@appdata/com.videosorter.app`（从旧包名升级时把 `@appdata/videosorter` 的内容拷过去即可） |
-| 手机上传落盘 | 共享目录 `com.videosorter.app/uploads`（文件管理器里可见） |
-| 端口 | 安装向导里填的 `ui_port`（默认 `8610`），装完可在「应用设置」里重开向导改 |
-| 桌面入口 | 走飞牛统一网关 `/app/com-videosorter-app`；同时仍监听自己的 TCP 端口，直连照旧可用 |
-| 运行身份 | 专用应用用户（`config/privilege` 里 `run-as=package`），不是 root |
-| ffmpeg | 用系统自带的；想用自带的版本就把 `ffmpeg`/`ffprobe` 放进 `.../target/tools/` |
-
-> 视频文件访问：fnOS 应用默认只能访问用户授权的目录。第一次使用请在「应用设置 → 授权目录」
-> 里把放视频的目录加进去，或在网页端「概览 → 添加源文件夹」里填该目录。
+> 打 fpk 前请先清空 `dist/android/`：脚本会把那个目录里的 `videosorter-*.apk` 全部塞进包里，留着旧版本会让包白白大一圈。
+>
+> 提交飞牛应用中心要求 `.fpk` 带**开发者签名**。没有证书时退回不签名（只能本机手动装，过不了审核）。
 
 构建依赖：`python3`（fnOS 自带 3.11）、`npm`（首次构建网页端）、
 [fnpack](https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64)（脚本按 `~/.cache/fnpack/fnpack` → `/tmp/fnpk/fnpack133` → `/tmp/fnpk/fnpack` 顺序找，也可用 `FNPACK=` 指过去；要签名必须 1.3.3+）。
@@ -256,22 +204,9 @@ tools/build-apks.sh
 tools/preflight.sh
 ```
 
-## 手机端 / Windows 端
-
-- **Android**：`android/` 是 Kotlin + Compose + Media3 工程，竖向滑动切视频、打标签、整理、上传下载、多服务器切换；登录页可「扫描局域网」自动填服务器地址（靠后端的 UDP 发现）。
-  不锁方向，手机和平板都跟随系统旋转：宽屏（≥600dp）下视频库自动变多列网格，设置页在主从分栏里展开二级菜单，整理页左右分栏；播放页右下角有全屏按钮，只有播放页会进横屏全屏。构建见 [docs/build.md](docs/build.md)（本机需 Android SDK；仓库里配了 GitHub Actions 出 APK）。
-- **Windows**：`src-tauri/` 用 Tauri 2 把同一份 Python 后端打成 sidecar，装完即是「自带服务」的桌面应用，可整理本机磁盘。
-  PyInstaller 不能交叉编译，所以安装包统一由 GitHub Actions 的 `windows-latest` 编译（发版时自动出 NSIS + MSI）；
-  想在 Windows 上自己出绿色版就跑 `packaging\build-portable.bat`，得到 `dist\portable\videosorter-server\`，双击「启动.bat」即用。
-- **Docker**：`packaging/docker/` 是镜像定义（多阶段构建：node 编网页端 → python + ffmpeg 运行时），
-  发版时自动构建 `linux/amd64` + `linux/arm64`，同时推 Docker Hub 与 GHCR。
-- **发版**：打 `v*` tag（或手动触发 `.github/workflows/release.yml`）会跑测试、出 APK / fpk / Windows 安装包，
-  并挂到 GitHub Release；同一个 tag 也会触发 `.github/workflows/docker.yml` 推镜像。
-  Windows 构建失败不会拦住其余产物。
-
 ## 界面预览
 
-手机端真机（Xiaomi M2104K10AC / Android 13，连局域网里运行的服务实拍）：
+手机端：
 
 | 播放页 | 视频库 |
 | --- | --- |
@@ -281,7 +216,7 @@ tools/preflight.sh
 | --- | --- |
 | ![手机整理](docs/screenshots/mobile-organize-light.png) | ![手机设置](docs/screenshots/mobile-settings-light.png) |
 
-平板横屏（Samsung Galaxy Tab S7+ / Android 16，v1.4.0 起的适配）：
+平板横屏：
 
 | 视频库（多列网格） | 设置（主从分栏） |
 | --- | --- |
@@ -291,7 +226,7 @@ tools/preflight.sh
 | --- | --- |
 | ![平板整理](docs/screenshots/v140-tablet-organize-columns.png) | ![平板上传下载](docs/screenshots/v140-tablet-settings-transfer.png) |
 
-网页端（截图由无头浏览器对运行中的服务实拍，见 `docs/screenshots/`；片子是 Mixkit 的免费素材）：
+网页端：
 
 | 播放页（深色） | 播放页（浅色） |
 | --- | --- |
@@ -305,55 +240,9 @@ tools/preflight.sh
 | --- | --- |
 | ![视频库](docs/screenshots/manage-library-light.png) | ![标签](docs/screenshots/manage-tags-dark.png) |
 
-## 测试
-
-```bash
-# 后端：200 项测试（接口 + 打包目录探测，含 Range、HLS 转码、整理状态、目录规则、上传安全、网关前缀、局域网发现）
-cd server && .venv/bin/python -m pytest -q
-
-# 安卓：34 项纯 JVM 单元测试（地址归一化 / 主题循环 / 模型解析 / 局域网回包解析 / 扫描文案 / 整理摘要）
-cd android && gradle testDebugUnitTest
-
-# 网页端端到端（一条命令：自动生成样片 → 起服务 → 真实浏览器点一遍 → 关服务）
-# 需要 puppeteer：npm i puppeteer@23（或用 VS_NODE_PATH 指到已装的 node_modules）
-bash tools/e2e-web.sh
-```
-
-实测结果（v1.4.5）：后端 **200 passed**、安卓单测 **34 passed**、网页端 E2E **22 项**全绿
-（CI 里也跑：`.github/workflows/backend.yml`、`e2e.yml`、`android.yml`）；
-手机端与平板都已在真机上跑通「局域网发现 → 登录（含首次强制改密）→ 上传 → 播放（含 HLS 转码）→ 打标签 → 整理 → 下载」；
-飞牛桌面窗口（HTTPS 域名 + 网关前缀）里也实测可用：页面正常显示，nginx 日志里 149 条网关请求全 200，视频分片播放（Range 206）正常。
-
-## 在 fNOS 上开发的小提示
-
-这台机器的卷子有点特别：新文件会以 mode 000 落盘，`git` / `gradle` 之类会读不了自己刚写的文件。
-在项目根跑一次 `bash tools/fix-perms.sh` 即可；git 需要
-`git config --global --add safe.directory "$(pwd)"`（父目录属主与当前用户不同）。
-更详细的编译踩坑见 [docs/build.md](docs/build.md)。
-
-## 安全说明
-
-- 单人使用：一个账号 + PBKDF2 密码哈希，登录态是 HttpOnly Cookie（7 天），所有 `/api/*`（除登录/健康检查）都要求登录。
-- **默认口令不能长期使用**：后端在登录/`me` 响应里带回 `must_change_password`，网页端把登录卡片切成「设置新密码」，
-  手机端弹一个关不掉的对话框，改完才放行。判断方式是直接校验当前密码哈希是否还是默认口令，老库升级后同样有效。
-- **路径都做了约束**：上传的文件名只取最后一段、挡掉 `../` 与控制字符（不可用时按时间戳命名），上传目录必须是绝对路径且不能含 `..`；
-  视频只通过后端流式读取，不暴露任意路径。
-- **产物都带签名**：fnOS 的 `.fpk` 用开发者证书签（包内 `META-INF/signature.json`），Android APK 用固定证书（`SHA-256: 476ee598…c225`）可直接覆盖升级。
-- 走飞牛网关时应用额外开一个 unix socket（`target/videosorter.sock`，只由网关转发进来），自己的 TCP 端口仍在；鉴权还是自建的 Bearer/Cookie，没有任何 `/api/*` 被豁免。
-- 默认监听 `0.0.0.0`，请只在可信局域网使用；公网部署请放到反向代理 + HTTPS 后面。
-- 视频文件只通过后端流式读取，不暴露任意路径；目录选择器的 `/api/fs/list` 仅返回目录名。
-
 ## 许可证
 
 [MIT](LICENSE) © 2026 mdjbn
-
-选 MIT 的原因：这个项目是「自己 NAS 上用的工具」，MIT 最短、最容易理解，
-别人想拿去改、二次分发、甚至塞进自己的商业产品都不需要额外沟通；
-同时保留版权声明与免责条款，出问题时责任边界清楚。
-
-> 如果你更在意「别人把它改成收费的托管服务但不回馈代码」，可以把 `LICENSE` 换成
-> [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)（自托管类项目常见选择）。
-> 换协议只改这一个文件 + README 这一段即可，代码本身不用动。
 
 ## 致谢
 
