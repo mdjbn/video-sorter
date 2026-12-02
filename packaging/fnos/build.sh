@@ -118,18 +118,28 @@ say "6/6 fnpack build"
 mkdir -p "$OUT"
 cd "$PROJ"
 SIGN_ARGS=()
+# fnpack 1.3.3 起才有 --nosign / --key / --cert；1.2.3 只认 --directory，
+# 传不认识的参数会直接 "unknown flag" 退出（CI 就是这么挂的），所以先探测一下。
+NOSIGN_SUPPORTED=0
+if "$FNPACK" build --help 2>&1 | grep -q -- "--nosign"; then
+  NOSIGN_SUPPORTED=1
+fi
 if [ "${VS_NOSIGN:-0}" = "1" ]; then
   say "   跳过签名（VS_NOSIGN=1）—— 只能自己装，不能提交审核"
-  SIGN_ARGS=(--nosign)
+  [ "$NOSIGN_SUPPORTED" = "1" ] && SIGN_ARGS=(--nosign)
 elif [ -f "$SIGN_CRT" ] && [ -f "$SIGN_KEY" ]; then
-  say "   用 packaging/fnos/signing/developer.{key,crt} 签名"
-  SIGN_ARGS=(--key "$SIGN_KEY" --cert "$SIGN_CRT")
+  if [ "$NOSIGN_SUPPORTED" = "1" ]; then
+    say "   用 packaging/fnos/signing/developer.{key,crt} 签名"
+    SIGN_ARGS=(--key "$SIGN_KEY" --cert "$SIGN_CRT")
+  else
+    die "当前 fnpack 不支持签名（需要 1.3.3+），要么换 fnpack，要么 VS_NOSIGN=1 打不签名的包"
+  fi
 else
   say "   ⚠ 没找到 developer.crt，先打不签名的包（本机可装，但应用中心不收）"
   say "     签名步骤见本脚本开头注释"
-  SIGN_ARGS=(--nosign)
+  [ "$NOSIGN_SUPPORTED" = "1" ] && SIGN_ARGS=(--nosign)
 fi
-"$FNPACK" build --directory "$PROJ" "${SIGN_ARGS[@]}" | tail -5
+"$FNPACK" build --directory "$PROJ" ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} | tail -5
 PKG="$(ls -1 "$PROJ"/*.fpk 2>/dev/null | head -1)"
 [ -n "${PKG:-}" ] || die "fnpack 没有产出 .fpk，检查上面的输出"
 VER="$(VS_ROOT="$ROOT" "$PY" - <<'PYEOF'

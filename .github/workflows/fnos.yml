@@ -49,7 +49,8 @@ jobs:
       - name: 安装 fnpack
         run: |
           mkdir -p /tmp/fnpk
-          curl -fsSL -o /tmp/fnpk/fnpack https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64
+          # 1.3.3 起才支持 --nosign / --key / --cert（1.2.3 遇到未知参数会直接退出）
+          curl -fsSL -o /tmp/fnpk/fnpack https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64
           chmod +x /tmp/fnpk/fnpack
           /tmp/fnpk/fnpack --help | head -3
 
