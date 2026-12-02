@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,7 +17,24 @@ DASHED = "/app/com-videosorter-app"
 DOTTED = "/app/com.videosorter.app"
 
 
+def _web_dir(tmp_path) -> pathlib.Path:
+    """造一个最小可用的网页端目录。
+
+    CI 上不会先构建 web/dist，`create_app` 找不到 index.html 就不会挂 SPA 兜底，
+    相关断言（HTML 类型、<base> 注入）会全部落空——所以这里自己给一份。
+    """
+    d = tmp_path / "web"
+    d.mkdir(exist_ok=True)
+    (d / "index.html").write_text(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>t</title></head>"
+        "<body><div id=app></div></body></html>",
+        encoding="utf-8",
+    )
+    return d
+
+
 def _client(tmp_path, **kw) -> TestClient:
+    kw.setdefault("web_dir", _web_dir(tmp_path))
     return TestClient(create_app(Config(tmp_path / "data"), **kw))
 
 
