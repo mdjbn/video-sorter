@@ -30,7 +30,10 @@
 | Windows 单机使用 | `VideoSorter-<版本>-x64-setup.exe`（NSIS）或 `VideoSorter-<版本>-x64.msi` | 内嵌 Python 服务与网页端，双击即用 |
 | 安卓手机 | `videosorter-<版本>-arm64-v8a.apk` / `-armeabi-v7a.apk` | 统一签名的正式包，可直接覆盖升级（需允许「安装未知应用」） |
 
-当前版本 **v1.4.1**（上架前的安全加固：默认口令强制改密、上传路径校验；1.4.0 是安卓平板适配）。
+当前版本 **v1.4.5**（桌面图标改走飞牛统一网关，HTTPS 桌面里点开不再白屏；`.fpk` 带开发者签名；应用包名改为 `com.videosorter.app`）。
+
+> **从 1.4.1 及更早版本升级到 1.4.5+**：应用包名从 `videosorter` 改成了 `com.videosorter.app`，**不能覆盖升级**。
+> 请先在应用中心卸载旧版（卸载时选「保留数据」），再装新的 `.fpk`，向导里端口填原来那个，数据目录不受影响。
 
 > 安卓包从 **1.3.4** 起改用固定证书签名，以后升级可直接覆盖安装。**已经装了 1.3.4 之前旧包的手机，需要卸载一次再装**（旧包是每次构建随机签名，装不上新包）。
 
@@ -52,10 +55,13 @@
   - **整理前先查可写性**：目标目录不存在或服务用户没有写权限，会在视频库顶部和整理页亮一条黄色提示条（写明哪个目录、什么原因），执行时自动跳过这些项并在结果里说明。
   - **失败会如实报错**：如果一个都没搬成，任务状态直接是失败并写明原因（「N 个视频全部整理失败：…」），可以展开看每个文件的失败原因，不再假装「已完成」。
 - **缓存有上限**：转码产生的 HLS 分片默认超过 **4 GB** 或 **7 天**没看就自动清理（设置页可改上限/过期时间，也能一键清理）。安卓端本机播放缓存也是可选的 256 MB / 512 MB / 1 GB / 2 GB / 4 GB，超了淘汰最久没看的。
-- **管理页**：概览（统计/源文件夹/扫描/标签分布/最近整理）、视频库（筛选/搜索/排序/批量打标签）、标签管理、整理（预览+执行+记录+撤销）、播放历史、缓存、登录管理（改用户名/密码、登录会话）、关于。
+- **管理页**（8 个子视图）：概览（统计/源文件夹/扫描/标签分布/最近整理）、视频库（筛选/搜索/排序/批量打标签）、标签管理、整理（预览+执行+记录+撤销）、播放历史、设置（转码与缓存上限）、登录管理（改用户名/密码、登录会话）、关于项目。
 - **三档主题**：深色 / 浅色 / 跟随系统，网页端和手机端共用同一份偏好键 `vs-theme`。
 - **播放兼容**：MP4/MOV/WebM（H.264 + AAC）直接 `<video>` 播放并支持 Range 拖拽；其它（MKV/AVI/HEVC…）自动用 ffmpeg 切成 HLS 边转边播。
   有显卡时优先 GPU 硬解/硬转码（NVENC / QSV / AMF / VideoToolbox），转码并发默认限 2 路，卡死有看门狗。
+- **飞牛桌面不再白屏**：应用除了自己的 TCP 端口，还额外监听 `target/videosorter.sock` 并接入飞牛统一网关（`/app/com-videosorter-app`），
+  从 HTTPS 域名打开飞牛桌面时窗口里能正常显示（以前是 HTTPS 页面里嵌 `http://IP:端口` 的 iframe，被浏览器当混合内容拦掉）。
+  手机 App、Windows 桌面端、`http://IP:端口` 直连的用法完全不变。
 - **适配平板**：手机端不再锁竖屏，跟随设备旋转；横屏时视频库变多列网格、设置页变「左边设置项 / 右边展开二级菜单」的主从分栏、
   整理页变左右两栏（左边选标签组、右边看这次要动哪些文件），播放页右下角有全屏按钮（只有播放页进横屏全屏）。
 
@@ -135,21 +141,24 @@ bash packaging/fnos/build.sh
 > 打 fpk 前请先清空 `dist/android/`：脚本会把那个目录里的 `videosorter-*.apk` 全部塞进包里，
 > 留着旧版本会让包白白大一圈（也见过匹配不到时打出个 3.7 MB 的空包）。
 
-> 提交飞牛应用中心要求 `.fpk` 带**开发者签名**（`fnpack` 1.3.3 起支持）。证书一次性签发后放在
-> `packaging/fnos/signing/`（私钥已 gitignore），`build.sh` 会自动带上 `--key --cert`；
-> 没有证书时会退回不签名（只能本机手动装，过不了审核）。完整步骤见 [docs/build.md](docs/build.md) 第 8 节。
+> 提交飞牛应用中心要求 `.fpk` 带**开发者签名**（`fnpack` **1.3.3** 起支持，[下载](https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64)）。
+> 证书一次性签发后放在 `packaging/fnos/signing/`（私钥已 gitignore），`build.sh` 检测到 `developer.key` + `developer.crt` 就自动带 `--key --cert`；
+> 没有证书时退回不签名（只能本机手动装，过不了审核）。
+> **CI 也签名**：把这两份文件 base64 存进仓库 secrets `FNOS_SIGN_KEY_BASE64` / `FNOS_SIGN_CERT_BASE64`，
+> `fnos.yml` 打包前还原证书、打完校验 `META-INF/signature.json` 存在再清私钥。完整步骤见 [docs/build.md](docs/build.md) 第 8 节。
 
-安装：fnOS「应用中心」→ 手动安装 → 选择 `videosorter.fpk` → 等待启动完成，
-桌面会出现「视频整理」图标，也可以直接访问 `http://<NAS>:8610`。
+安装：fnOS「应用中心」→ 手动安装 → 选 `videosorter-<版本>-x86.fpk` → 向导里填服务端口（默认 `8610`）→ 等启动完成，
+桌面会出现「视频整理」图标，也可以直接访问 `http://<NAS>:端口`。
 
 安装后的位置与行为：
 
 | 项目 | 位置 / 说明 |
 | --- | --- |
-| 程序 | `/var/apps/videosorter/target`（含 `videosorter/`、`vendor/`、`webdist/`） |
-| 数据（数据库、缩略图、HLS 缓存） | `/var/apps/videosorter/var` |
-| 手机上传落盘 | 共享目录 `videosorter/uploads`（文件管理器里可见） |
-| 端口 | `8610`（在 `packaging/fnos/project/manifest` 的 `service_port` 改） |
+| 程序 | `/var/apps/com.videosorter.app/target`（含 `videosorter/`、`vendor/`、`webdist/`、`videosorter.sock`） |
+| 数据（数据库、缩略图、HLS 缓存） | `@appdata/com.videosorter.app`（从旧包名升级时把 `@appdata/videosorter` 的内容拷过去即可） |
+| 手机上传落盘 | 共享目录 `com.videosorter.app/uploads`（文件管理器里可见） |
+| 端口 | 安装向导里填的 `ui_port`（默认 `8610`），装完可在「应用设置」里重开向导改 |
+| 桌面入口 | 走飞牛统一网关 `/app/com-videosorter-app`；同时仍监听自己的 TCP 端口，直连照旧可用 |
 | 运行身份 | 专用应用用户（`config/privilege` 里 `run-as=package`），不是 root |
 | ffmpeg | 用系统自带的；想用自带的版本就把 `ffmpeg`/`ffprobe` 放进 `.../target/tools/` |
 
@@ -157,7 +166,7 @@ bash packaging/fnos/build.sh
 > 里把放视频的目录加进去，或在网页端「概览 → 添加源文件夹」里填该目录。
 
 构建依赖：`python3`（fnOS 自带 3.11）、`npm`（首次构建网页端）、
-[fnpack](https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64)（脚本默认找 `/tmp/fnpk/fnpack`，可用 `FNPACK=` 覆盖）。
+[fnpack](https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64)（脚本按 `~/.cache/fnpack/fnpack` → `/tmp/fnpk/fnpack133` → `/tmp/fnpk/fnpack` 顺序找，也可用 `FNPACK=` 指过去；要签名必须 1.3.3+）。
 
 ## 目录结构
 
@@ -176,14 +185,17 @@ server/                 Python 后端（FastAPI + SQLite）
     api/                各路由：auth/settings/tags/sources/scan/videos/stream/organize/upload/cache
     app.py              FastAPI 装配 + 静态托管网页端
     __main__.py         CLI 入口（python -m videosorter）
-  tests/                pytest 接口测试（192 项，含 Range、HLS、整理状态、目录规则、上传安全）
+  tests/                pytest 接口测试（200 项，含 Range、HLS、整理状态、目录规则、上传安全、网关前缀）
 web/                    网页端（Vue 3 + Vite + TypeScript）
   src/views/Player.vue  播放页（主页面）
-  src/views/Manage.vue  管理页（7 个子视图）
+  src/views/Manage.vue  管理页（8 个子视图：概览/视频库/标签管理/整理/播放历史/设置/登录管理/关于项目）
+  src/base.ts           子路径前缀自适应（网关下的 /app/<包名> 前缀、API 与媒体地址）
   src/styles/           设计令牌 + 播放页/管理页样式
 android/                手机端（Kotlin + Compose + Media3）
 src-tauri/              Windows 桌面端（Tauri 2，内嵌后端 sidecar）
 design/                 早期 UI 原型（纯 HTML，可用浏览器直接打开）
+packaging/              fpk / docker / Windows 打包定义（fnOS 签名证书放 packaging/fnos/signing/，不入库）
+tools/                  本机脚本：preflight.sh（发版前自检）、e2e-web.sh、build-apks.sh、fix-perms.sh
 docs/                   架构与部署文档、截图
 ```
 
@@ -220,7 +232,9 @@ docs/                   架构与部署文档、截图
 - `thumb_position`：封面取第几帧（0~1），默认 `0.0` 取第一帧。
 - `upload_dir`：手机上传文件的落盘目录；留空则用「整理根目录/手机上传」（再退到第一个源目录/手机上传）。
 - `discovery` / `discovery_port`：局域网发现（UDP 38080）。开着时手机 App 点「扫描局域网」就能找到服务器，不用手输 IP。
-- 命令行参数：`--host --port --data-dir --web-dir --open --reload --log-level`。
+- 命令行参数：`--host --port --data-dir --web-dir --open --reload --log-level`；
+  网关相关两个：`--uds <socket 路径>`、`--url-prefix "/app/com-videosorter-app,/app/com.videosorter.app"`（逗号分隔可写多个前缀）。
+- 每一项也能用环境变量 `VIDEOSORTER_<KEY>`（大写）临时覆盖，只影响本次进程、不会写回 `config.json`。
 
 ## 开发
 
@@ -250,7 +264,7 @@ tools/preflight.sh
   PyInstaller 不能交叉编译，所以安装包统一由 GitHub Actions 的 `windows-latest` 编译（发版时自动出 NSIS + MSI）；
   想在 Windows 上自己出绿色版就跑 `packaging\build-portable.bat`，得到 `dist\portable\videosorter-server\`，双击「启动.bat」即用。
 - **Docker**：`packaging/docker/` 是镜像定义（多阶段构建：node 编网页端 → python + ffmpeg 运行时），
-  发版时自动构建 `linux/amd64` + `linux/arm64` 并推 GHCR。
+  发版时自动构建 `linux/amd64` + `linux/arm64`，同时推 Docker Hub 与 GHCR。
 - **发版**：打 `v*` tag（或手动触发 `.github/workflows/release.yml`）会跑测试、出 APK / fpk / Windows 安装包，
   并挂到 GitHub Release；同一个 tag 也会触发 `.github/workflows/docker.yml` 推镜像。
   Windows 构建失败不会拦住其余产物。
@@ -294,7 +308,7 @@ tools/preflight.sh
 ## 测试
 
 ```bash
-# 后端：192 项测试（接口 + 打包目录探测，含 Range、HLS 转码、整理状态、目录规则、上传安全、局域网发现）
+# 后端：200 项测试（接口 + 打包目录探测，含 Range、HLS 转码、整理状态、目录规则、上传安全、网关前缀、局域网发现）
 cd server && .venv/bin/python -m pytest -q
 
 # 安卓：34 项纯 JVM 单元测试（地址归一化 / 主题循环 / 模型解析 / 局域网回包解析 / 扫描文案 / 整理摘要）
@@ -305,9 +319,10 @@ cd android && gradle testDebugUnitTest
 bash tools/e2e-web.sh
 ```
 
-实测结果（v1.4.1）：后端 **192 passed**、安卓单测 **34 passed**、网页端 E2E **22 项**全绿
+实测结果（v1.4.5）：后端 **200 passed**、安卓单测 **34 passed**、网页端 E2E **22 项**全绿
 （CI 里也跑：`.github/workflows/backend.yml`、`e2e.yml`、`android.yml`）；
-手机端与平板都已在真机上跑通「局域网发现 → 登录（含首次强制改密）→ 上传 → 播放（含 HLS 转码）→ 打标签 → 整理 → 下载」。
+手机端与平板都已在真机上跑通「局域网发现 → 登录（含首次强制改密）→ 上传 → 播放（含 HLS 转码）→ 打标签 → 整理 → 下载」；
+飞牛桌面窗口（HTTPS 域名 + 网关前缀）里也实测可用：页面正常显示，nginx 日志里 149 条网关请求全 200，视频分片播放（Range 206）正常。
 
 ## 在 fNOS 上开发的小提示
 
@@ -323,6 +338,8 @@ bash tools/e2e-web.sh
   手机端弹一个关不掉的对话框，改完才放行。判断方式是直接校验当前密码哈希是否还是默认口令，老库升级后同样有效。
 - **路径都做了约束**：上传的文件名只取最后一段、挡掉 `../` 与控制字符（不可用时按时间戳命名），上传目录必须是绝对路径且不能含 `..`；
   视频只通过后端流式读取，不暴露任意路径。
+- **产物都带签名**：fnOS 的 `.fpk` 用开发者证书签（包内 `META-INF/signature.json`），Android APK 用固定证书（`SHA-256: 476ee598…c225`）可直接覆盖升级。
+- 走飞牛网关时应用额外开一个 unix socket（`target/videosorter.sock`，只由网关转发进来），自己的 TCP 端口仍在；鉴权还是自建的 Bearer/Cookie，没有任何 `/api/*` 被豁免。
 - 默认监听 `0.0.0.0`，请只在可信局域网使用；公网部署请放到反向代理 + HTTPS 后面。
 - 视频文件只通过后端流式读取，不暴露任意路径；目录选择器的 `/api/fs/list` 仅返回目录名。
 
