@@ -54,6 +54,21 @@ jobs:
           chmod +x /tmp/fnpk/fnpack
           /tmp/fnpk/fnpack --help | head -3
 
+      - name: 还原 fnOS 签名证书
+        env:
+          KEY_B64: ${{ secrets.FNOS_SIGN_KEY_BASE64 }}
+          CRT_B64: ${{ secrets.FNOS_SIGN_CERT_BASE64 }}
+        run: |
+          if [ -z "$KEY_B64" ] || [ -z "$CRT_B64" ]; then
+            echo "::warning::没有配置 FNOS_SIGN_KEY_BASE64 / FNOS_SIGN_CERT_BASE64，本次打的是未签名包"
+            exit 0
+          fi
+          mkdir -p packaging/fnos/signing
+          printf '%s' "$KEY_B64" | base64 -d > packaging/fnos/signing/developer.key
+          printf '%s' "$CRT_B64" | base64 -d > packaging/fnos/signing/developer.crt
+          chmod 600 packaging/fnos/signing/developer.key
+          openssl x509 -in packaging/fnos/signing/developer.crt -noout -subject -enddate
+
       - name: 打包 fpk（x86 + arm 双架构）
         run: bash packaging/fnos/build-all.sh
         env:
@@ -68,11 +83,22 @@ jobs:
           for f in manifest ICON.PNG ICON_256.PNG config/privilege config/resource cmd/main; do
             grep -qx "$f" /tmp/fpk-list.txt || { echo "缺少 $f"; exit 1; }
           done
+          # 配了证书就必须真的签上；没配就明确提示
+          if [ -f packaging/fnos/signing/developer.crt ]; then
+            grep -qx "META-INF/signature.json" /tmp/fpk-list.txt || { echo "配了证书但产物里没有 META-INF/signature.json"; exit 1; }
+            echo "包已签名：$(grep -c '^META-INF/' /tmp/fpk-list.txt) 个 META-INF 条目"
+          else
+            echo "::warning::本次产物未签名（没有证书）"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: videosorter-fpk
           path: dist/fnos/*.fpk
           if-no-files-found: error
+
+      - name: 清掉签名私钥
+        if: always()
+        run: rm -rf packaging/fnos/signing
 
 # 附件统一由 release.yml 的 publish job 挂（避免与它重复，也避免 token 权限问题）

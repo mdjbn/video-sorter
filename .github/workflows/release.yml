@@ -58,6 +58,8 @@ jobs:
   fnos:
     needs: [test, android]
     uses: ./.github/workflows/fnos.yml
+    # 不传 secrets 的话子工作流拿不到签名证书（android.yml 当年也踩过这个）
+    secrets: inherit
 
   publish:
     needs: [android, fnos, windows]
