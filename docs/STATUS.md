@@ -174,12 +174,22 @@ Windows 上 `effective_ids=True` 抛异常后连普通判定也没跑到，导�
 
 | 工作流 | 触发 | 内容 | 最近状态 |
 |---|---|---|---|
-| `backend.yml` | push main / PR | `pytest`（127 项） | ✅ |
+| `backend.yml` | push main / PR | `pytest`（**200 项**） | ✅ |
 | `web.yml` | push main | `vue-tsc` + `vite build` | ✅ |
-| `e2e.yml` | push main / PR | 起服务 + Puppeteer 真实浏览器 21 项断言 | ✅ |
+| `e2e.yml` | push main / PR | 起服务 + Puppeteer 真实浏览器 **22 项**断言 | ✅ |
 | `android.yml` | push main（android/**）/ 手动 | 单测 + `assembleRelease`（签名校验）→ APK artifact | ✅ |
 | `windows.yml` | 手动 / 由 Release 调用 | PyInstaller sidecar + Tauri 打包 → NSIS/MSI | ✅ |
 | `fnos.yml` | 手动 / 由 Release 调用 | `fnpack build` → `.fpk` | ✅ |
 | `release.yml` | tag `v*` | 汇总上面全部产物发 Release | ✅ |
+
+### 本地工具与自检（2026-12-03）
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| 安卓工具链 | `~/.cache/android-build/` | JDK21 / Gradle 8.11.1 / SDK / 依赖缓存 / 构建源码；`/tmp` 清了不丢 |
+| fnpack | `~/.cache/fnpack/fnpack`（1.3.3） | 另留 `fnpack-1.2.3` 供预检模拟 CI |
+| puppeteer | `~/.cache/e2e/node_modules`（23.11.1 + Chrome 131） | `tools/e2e-web.sh` 用 |
+| 发版自检 | `tools/preflight.sh` | 版本号九处 / `vue-tsc`+构建 / 后端全量（隐藏 `web/dist`）/ 老 fnpack 打包冒烟 / E2E；`--fast` 跳过后两项 |
+| 安卓出包 | `tools/build-apks.sh` | 安卓源码与版本号都没变时**跳过编译**（0.03s），`--force` 强制 |
 
 发布操作见 [release.md](release.md)。

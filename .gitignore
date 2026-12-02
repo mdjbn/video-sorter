@@ -40,3 +40,5 @@ android/.kotlin/
 
 # fnOS 应用签名密钥与证书（本地留存，绝不入库）
 packaging/fnos/signing/
+# 预检临时把 web/dist 挪开用（中断时可能残留）
+web/dist.preflight.bak/

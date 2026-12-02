@@ -20,7 +20,13 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="${1:-$ROOT/dist/fnos}"
 WORK="${VS_FNOS_WORK:-/tmp/vs-fnos-build}"
 PROJ="$WORK/videosorter"
-FNPACK="${FNPACK:-/tmp/fnpk/fnpack}"
+# fnpack 位置：优先持久目录里的 1.3.3（支持签名），其次 /tmp 下的旧位置
+if [ -z "${FNPACK:-}" ]; then
+  for c in "$HOME/.cache/fnpack/fnpack" "/tmp/fnpk/fnpack133" "/tmp/fnpk/fnpack"; do
+    if [ -x "$c" ]; then FNPACK="$c"; break; fi
+  done
+fi
+FNPACK="${FNPACK:-fnpack}"
 SIGN_DIR="$HERE/signing"
 SIGN_KEY="$SIGN_DIR/developer.key"
 SIGN_CRT="$SIGN_DIR/developer.crt"

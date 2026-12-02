@@ -225,11 +225,20 @@ docs/                   架构与部署文档、截图
 
 ```bash
 # 后端
-cd server && .venv/bin/python -m pytest -q          # 192 项测试
+cd server && .venv/bin/python -m pytest -q          # 200 项测试
 .venv/bin/python -m videosorter --port 8080 --web-dir ../web/dist
 
 # 网页端热更新（/api 自动代理到 8080）
 cd web && npm install && npm run dev
+
+# 浏览器端到端（真浏览器，22 项）
+bash tools/e2e-web.sh
+
+# 安卓安装包（安卓源码没改动时自动跳过编译）
+tools/build-apks.sh
+
+# 发版前自检：版本号九处 / 类型检查 / 后端全量 / fpk 打包冒烟 / E2E
+tools/preflight.sh
 ```
 
 ## 手机端 / Windows 端
