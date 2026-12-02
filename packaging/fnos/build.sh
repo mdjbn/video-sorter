@@ -3,7 +3,14 @@
 #
 # 用法： bash packaging/fnos/build.sh [输出目录]
 #       VS_ARCH=x86|arm 选择目标架构（默认 x86）；arm 会用 aarch64 wheel 组装依赖
-# 依赖： fnpack（https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64）、python3、npm（首次构建网页端时）
+# 依赖： fnpack **1.3.3+**（https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64；1.3.3 起支持打包时签名）、
+#       python3、npm（首次构建网页端时）
+#
+# 签名（上架应用中心必须）：
+#   1. 一次性生成密钥与证书请求（已生成在 packaging/fnos/signing/，私钥别外传、别入库）
+#   2. 把 developer.csr 传到飞牛开发者后台 → 签发 → 下载 developer.crt
+#   3. 放进 packaging/fnos/signing/developer.crt，本脚本会自动带上 --key/--cert 签名
+#   没有 crt 时自动退回 --nosign（仅供本机调试，不能提交审核）；想强制不签：VS_NOSIGN=1
 #
 # 产物： dist/fnos/videosorter_<version>_x86.fpk
 set -euo pipefail
@@ -14,6 +21,9 @@ OUT="${1:-$ROOT/dist/fnos}"
 WORK="${VS_FNOS_WORK:-/tmp/vs-fnos-build}"
 PROJ="$WORK/videosorter"
 FNPACK="${FNPACK:-/tmp/fnpk/fnpack}"
+SIGN_DIR="$HERE/signing"
+SIGN_KEY="$SIGN_DIR/developer.key"
+SIGN_CRT="$SIGN_DIR/developer.crt"
 ARCH="${VS_ARCH:-x86}"
 case "$ARCH" in
   x86|arm|all) ;;
@@ -23,7 +33,7 @@ esac
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[ -x "$FNPACK" ] || die "找不到 fnpack：$FNPACK（可从 https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64 下载）"
+[ -x "$FNPACK" ] || die "找不到 fnpack：$FNPACK（可从 https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64 下载）"
 
 say "1/6 生成图标"
 python3 "$ROOT/packaging/gen-fnos-icons.py" >/dev/null
@@ -107,7 +117,19 @@ find "$PROJ/app/vendor" -type f \( -name '*.so' -o -name '*.so.*' \) -exec chmod
 say "6/6 fnpack build"
 mkdir -p "$OUT"
 cd "$PROJ"
-"$FNPACK" build --directory "$PROJ" | tail -5
+SIGN_ARGS=()
+if [ "${VS_NOSIGN:-0}" = "1" ]; then
+  say "   跳过签名（VS_NOSIGN=1）—— 只能自己装，不能提交审核"
+  SIGN_ARGS=(--nosign)
+elif [ -f "$SIGN_CRT" ] && [ -f "$SIGN_KEY" ]; then
+  say "   用 packaging/fnos/signing/developer.{key,crt} 签名"
+  SIGN_ARGS=(--key "$SIGN_KEY" --cert "$SIGN_CRT")
+else
+  say "   ⚠ 没找到 developer.crt，先打不签名的包（本机可装，但应用中心不收）"
+  say "     签名步骤见本脚本开头注释"
+  SIGN_ARGS=(--nosign)
+fi
+"$FNPACK" build --directory "$PROJ" "${SIGN_ARGS[@]}" | tail -5
 PKG="$(ls -1 "$PROJ"/*.fpk 2>/dev/null | head -1)"
 [ -n "${PKG:-}" ] || die "fnpack 没有产出 .fpk，检查上面的输出"
 VER="$(VS_ROOT="$ROOT" "$PY" - <<'PYEOF'

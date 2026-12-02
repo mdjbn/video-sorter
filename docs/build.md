@@ -173,16 +173,45 @@ packaging/fnos/
 ### 构建
 
 ```bash
-# 依赖：fnpack（下面这行只需一次）
-curl -fsSL -o /tmp/fnpk/fnpack https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64
+# 依赖：fnpack 1.3.3+（1.3.3 起支持打包时签名，上架必须）
+curl -fsSL -o /tmp/fnpk/fnpack https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64
 chmod +x /tmp/fnpk/fnpack
 
-bash packaging/fnos/build.sh          # 产物 dist/fnos/videosorter.fpk
+bash packaging/fnos/build.sh          # 产物 dist/fnos/videosorter-<版本>-x86.fpk
 ```
 
 脚本做的事：生成图标 → 确保 `web/dist` 存在（不存在就 `npm install && npm run build`）→
 拷 `server/videosorter` 与 `web/dist` → `pip install --target dist/app/vendor -r server/requirements.txt`
 → 统一权限（NAS 卷上文件权限不可靠，必须在 `/tmp` 的副本里改成 755/644）→ `fnpack build`。
+
+### 应用包签名（上架应用中心必须）
+
+飞牛从 2026-11 起要求提交审核的 `.fpk` 带开发者签名，工具是 `fnpack` **1.3.3 及以上**（`fnpack cert` / `build --key --cert`）。
+
+一次性流程（私钥只留在本机，**绝不入库**，已在 `.gitignore` 里排除 `packaging/fnos/signing/`）：
+
+```bash
+cd packaging/fnos/signing
+# 1) 生成私钥 + 证书请求（仓库里已经生成好了，重做才会覆盖）
+openssl req -new -newkey rsa:2048 -nodes -keyout developer.key -out developer.csr \
+  -subj "/CN=fnOS Development/O=fnOS/OU=P1"
+
+# 2) 把 developer.csr 传到飞牛开发者后台 → 签发证书 → 下载 developer.crt
+#    放到 packaging/fnos/signing/developer.crt
+
+# 3) 导入到 fnpack（二选一）
+fnpack cert import -key ./developer.key -crt ./developer.crt   # 导入后 build 自动签
+# 或者不导入，直接让 build.sh 传参（build.sh 就是这么做的）
+```
+
+`packaging/fnos/build.sh` 的行为：`packaging/fnos/signing/developer.{key,crt}` 都在 → 自动带
+`--key --cert` 签名；缺 `developer.crt` → 退回 `--nosign` 并打印警告（本机能装、**不能提交审核**）；
+`VS_NOSIGN=1` 强制不签。
+
+查看当前导入的证书：`fnpack cert status`。
+
+> 自签名的包 fnOS 仍可手动安装（应用中心 → 手动安装），只是过不了审核；
+> 审核通过后由应用中心分发，用户侧不需要任何证书操作。
 
 ### 运行时怎么起的
 
