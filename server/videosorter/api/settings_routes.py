@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from ..config import DEFAULTS
 from ..db import now_iso
-from ..fsguard import PathDenied, check as check_fs
+from ..fsguard import PathDenied, check as check_fs, probe_access
 from ..state import get_state
 from .deps import require_user
 
@@ -316,9 +316,30 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
         except Exception as e:  # noqa: BLE001
             print(f"[warn] 上传目录同步失败：{e}")
 
+    # 恢复备份只把路径写回数据库，飞牛的文件授权（按应用授予的 ACL）不在备份里，
+    # 卸载重装后这些目录对本应用就是「没有权限」。所以这里顺手探测一遍，把逐目录的
+    # 结论一起返回，前端据此弹「向飞牛申请权限」的引导（见 web/src/components/GrantAccess.vue）。
+    dirs: list[dict[str, str]] = []
+    for key, label in (("upload_dir", "上传目录"), ("root_dir", "整理根目录")):
+        value = str(st.cfg.values.get(key) or "").strip()
+        if value:
+            dirs.append({"path": value, "kind": "setting", "label": label})
+    for row in st.db.query("SELECT path, kind FROM sources ORDER BY id"):
+        if str(row["kind"] or "") == "upload":
+            continue
+        dirs.append({"path": str(row["path"]), "kind": "source", "label": "源文件夹"})
+    for row in st.db.query("SELECT name, dir_path FROM tags ORDER BY sort_order, id"):
+        if str(row["dir_path"] or "").strip():
+            dirs.append({
+                "path": str(row["dir_path"]),
+                "kind": "tag",
+                "label": f"标签「{row['name']}」的目标文件夹",
+            })
+
     return {
         "ok": True,
         "rejected": rejected,
+        "access": probe_access(dirs, st=st),
         "applied": {
             "settings": sorted(patch.keys()),
             "sources_added": added_sources,

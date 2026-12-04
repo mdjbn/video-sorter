@@ -11,7 +11,14 @@ from pydantic import BaseModel
 
 from ..db import now_iso
 from ..fnos_acl import require_acl
-from ..fsguard import PathDenied, allowed_roots, check as check_fs, ensure_dir, list_roots
+from ..fsguard import (
+    PathDenied,
+    allowed_roots,
+    check as check_fs,
+    ensure_dir,
+    list_roots,
+    probe_access,
+)
 from ..pathmatch import under_dir
 from ..state import get_state
 from .deps import require_user
@@ -323,3 +330,26 @@ def fs_roots(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     roots = list_roots(st)
     home = str(Path.home())
     return {"roots": roots, "home": home if any(r["path"] == home for r in roots) else ""}
+
+
+class AccessIn(BaseModel):
+    """要探测的目录清单：每项 {path, kind?, label?}（也接受纯字符串）。"""
+
+    paths: list[Any] = []
+
+
+@router.post("/fs/access")
+def fs_access(body: AccessIn, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    """探测这些目录对「本应用进程」是否可读/可写。
+
+    恢复设置备份之后前端拿它来提示「哪些目录还需要向飞牛申请权限」；
+    补完授权后再调到同一接口复查。
+    """
+    st = get_state()
+    items: list[dict[str, str]] = []
+    for raw in body.paths or []:
+        if isinstance(raw, str):
+            items.append({"path": raw})
+        elif isinstance(raw, dict):
+            items.append({k: str(v) for k, v in raw.items() if v is not None})
+    return {"items": probe_access(items, st=st)}

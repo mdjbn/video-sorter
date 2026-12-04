@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import DirPicker from '../components/DirPicker.vue'
-import { api, fmtDur, fmtSize, fmtTime, waitTask, type CacheInfo, type FailedFile, type OrganizeResult, type SkipSummary, type HistoryItem, type Plan, type LastScan, type PlanItem, type ScanDirResult, type ScanPending, type Source, type Stats, type Tag, type Unwritable, type Video } from '../api'
+import GrantAccess from '../components/GrantAccess.vue'
+import { api, fmtDur, fmtSize, fmtTime, waitTask, type CacheInfo, type FailedFile, type OrganizeResult, type SkipSummary, type HistoryItem, type Plan, type LastScan, type PlanItem, type ScanDirResult, type ScanPending, type Source, type Stats, type Tag, type Unwritable, type Video, type AccessItem } from '../api'
 import { withBase, mediaUrl } from '../base'
 import { isFnosHost, pickDirFromHost } from '../fnos'
 import { toast, toastEach } from '../toast'
@@ -277,6 +278,15 @@ function backupSettings() {
   a.remove()
   toast('已导出设置文件')
 }
+/* 恢复备份后的目录授权引导（飞牛的 ACL 不在备份里，卸载重装后要重新申请） */
+const grantOpen = ref(false)
+const grantItems = ref<AccessItem[]>([])
+const NEEDS_AUTH = new Set(['denied', 'readonly', 'blocked'])
+function onGrantRefresh(items: AccessItem[]) {
+  grantItems.value = items
+  if (!items.some((i) => NEEDS_AUTH.has(i.status))) void Promise.all([loadSources(), loadTags(), loadStats()])
+}
+
 function pickImportFile() {
   importInput.value?.click()
 }
@@ -303,7 +313,15 @@ async function onImportFile(e: Event) {
       a.tags_added ? `新增标签 ${a.tags_added} 个` : '',
       a.tags_updated ? `更新标签 ${a.tags_updated} 个` : '',
     ].filter(Boolean)
-    toast(parts.length ? `导入完成：${parts.join('、')}` : '导入完成，没有需要变更的内容')
+    const access = r.access || []
+    const blocked = access.filter((i) => NEEDS_AUTH.has(i.status))
+    if (blocked.length) {
+      grantItems.value = access
+      grantOpen.value = true
+      toast(`导入完成，但有 ${blocked.length} 个目录需要授权`)
+    } else {
+      toast(parts.length ? `导入完成：${parts.join('、')}` : '导入完成，没有需要变更的内容')
+    }
     setRestart.value = !!r.restart_required
     const importedTheme = r.settings?.theme
     if (importedTheme && ['light', 'dark', 'auto'].includes(importedTheme)) setThemeMode(importedTheme as ThemeMode)
@@ -1280,6 +1298,10 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  {
+    v: '1.4.16',
+    text: '恢复设置备份后会自动检查目录权限：飞牛的文件授权按应用授予、不在备份里（卸载重装会被回收），导入完直接列出没有权限的目录，点一下就能向飞牛申请授权（桌面里是系统授权面板，浏览器里是飞牛授权确认页），授权完自动复查。',
+  },
   { v: '1.4.15', text: '修复 1.4.14 安装包起不来的问题——打包时把运行时依赖的版本固定住（fastapi / uvicorn），并在打包流程里加了一道冒烟自检（用打好的依赖真起一次服务、请求一次 /api/health），避免再把不匹配的依赖打进安装包。' },
   { v: '1.4.14', text: '文件接口按飞牛用户 UID 复核 ACL——列目录、加源文件夹、播放/下载要「读」，写上传目录、改源目录、整理到标签目录要「写」；权限由飞牛网关注入的用户身份判定，不再只看应用自身鉴权。直连 IP+端口的老用法不受影响。' },
   { v: '1.4.13', text: '按飞牛应用开发规范做的打包与交互加固——桌面图标按规范出 64×64（原来 256×256 在大图标列表里会被拉伸）；生命周期脚本不再写死安装路径，改成从 TRIM_* 环境变量或脚本自身位置推导（手动执行也不会再报 unbound variable），status 明确用 0/3 退出码；文件选择器带上「我的文件 / 其他共享 / 收藏」侧边栏分组，目录浏览新增「刷新」按钮。' },
@@ -2243,5 +2265,12 @@ function onResize() {
         </div>
       </div>
     </div>
+    <GrantAccess
+      :open="grantOpen"
+      :items="grantItems"
+      @update:open="grantOpen = $event"
+      @refresh="onGrantRefresh"
+      @toast="(m: string, bad?: boolean) => toast(m, bad)"
+    />
   </div>
 </template>

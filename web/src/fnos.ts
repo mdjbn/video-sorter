@@ -21,7 +21,7 @@ type TrimAppLike = {
   isStandaloneWeb: boolean
   ready(): Promise<void>
   pickUserFile(params?: Record<string, unknown>): Promise<PickResult>
-  authorizeUserFile?(path: string): Promise<{ code?: number } | undefined>
+  authorizeUserFile?(path: string): Promise<{ code?: number; msg?: string } | undefined>
 }
 
 let sdkPromise: Promise<TrimAppLike | null> | null = null
@@ -240,6 +240,24 @@ export function buildAppAuthUrl(state?: string, redirect?: string): string {
   return u.toString()
 }
 
+/**
+ * 生成「把已知目录授权给本应用」的页面地址（`/app-auth/authorize-user-file`）。
+ *
+ * 与选择器的区别：这里用户不需要再翻目录，飞牛直接把 `path` 交给用户确认；
+ * 确认后系统执行 addAppAuthorizationFolder，回跳参数形如
+ * `?status=success&method=authorize-user-file&path=["/vol1/..."]`。
+ * 典型场景：恢复设置备份后，备份里的目录在飞牛这边还没授权给本应用。
+ */
+export function buildAuthorizeUrl(path: string, state?: string, redirect?: string): string {
+  const st = state || randomState()
+  const u = new URL(`${appAuthBase()}/app-auth/authorize-user-file`)
+  u.searchParams.set('appName', 'com.videosorter.app')
+  u.searchParams.set('redirectUri', redirect || appAuthRedirectUri())
+  u.searchParams.set('state', st)
+  u.searchParams.set('path', path)
+  return u.toString()
+}
+
 function randomState(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 }
@@ -414,6 +432,51 @@ export function startAppAuthPick(): Promise<AppAuthOutcome> {
     }
     return out
   })
+}
+
+/**
+ * 让飞牛把「一个已知目录」授权给本应用（不需要用户重新选一遍）。
+ *
+ * - 飞牛桌面窗口（有宿主桥接）：`sdk.authorizeUserFile(path)`，飞牛弹原生授权面板；
+ * - 浏览器直连：打开 /app-auth/authorize-user-file 确认页，回跳机制与选择器一致。
+ *
+ * 必须在点击事件里**同步**调用（浏览器只允许在用户手势里开窗）。
+ */
+export async function startAuthorizePath(path: string): Promise<AppAuthOutcome> {
+  if (isFnosHost()) {
+    const sdk = await loadSdk()
+    if (sdk && sdk.authorizeUserFile) {
+      try {
+        const res = await withTimeout<{ code?: number; msg?: string } | undefined>(
+          sdk.authorizeUserFile(path),
+          PICK_TIMEOUT_MS,
+          () => undefined,
+        )
+        if (res && res.code === 0) return { status: 'success', path, error: '' }
+        return { status: 'error', path, error: (res && res.msg) || '飞牛没有返回授权结果' }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        return { status: 'error', path, error: msg || '授权失败' }
+      }
+    }
+  }
+
+  const state = randomState()
+  const popup = openAppAuthPopup()
+  const url = buildAuthorizeUrl(path, state)
+  if (!popup || popup.closed) {
+    // 弹窗被拦：退回整页跳转（授权完回到应用根地址，由 takeAppAuthResult 收口）
+    location.assign(url)
+    return new Promise<AppAuthOutcome>(() => {
+      /* 页面即将离开，不会返回 */
+    })
+  }
+  try {
+    popup.location.replace(url)
+  } catch {
+    popup.location.href = url
+  }
+  return awaitAppAuth(popup, state)
 }
 
 /**

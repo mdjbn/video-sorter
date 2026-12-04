@@ -284,6 +284,108 @@ def ensure_dir(raw: str, *, what: str = "目录", st=None) -> Path:
     return check(str(real), what=what, must_exist=True, st=st)
 
 
+def probe_access(items: list[dict[str, str]], st=None) -> list[dict[str, object]]:
+    """逐个目录探测「应用进程自己」能不能读、能不能写。
+
+    为什么要它：飞牛的文件授权是按应用授予的 ACL，卸载重装会把授权一起回收。
+    恢复设置备份只把路径写回数据库，不会（也无法）替应用补授权，于是这些目录事后
+    扫描不到东西、整理报「不可写」，用户在界面上只看到一个笼统的失败。
+    这里给出逐目录的结论，前端据此弹「向飞牛申请权限」的引导。
+
+    `items` 里每项至少要有 `path`，可以带 `kind`（source/tag/setting）与 `label`。
+
+    返回每项的 `status`：
+      - `ok`       可读（源目录）或可读可写（目标目录）
+      - `readonly` 可读但没有写权限
+      - `denied`   目录存在但没有读权限（飞牛没给本应用授权）
+      - `missing`  目录不存在，但上级目录可写，首次使用会自动创建
+      - `blocked`  目录不存在，上级目录也不可写
+      - `invalid`  路径非法（不在存储池内、含 .. 等）
+    """
+    out: list[dict[str, object]] = []
+    for item in items or []:
+        raw = str(item.get("path") or "").strip()
+        entry: dict[str, object] = {
+            "path": raw,
+            "kind": str(item.get("kind") or ""),
+            "label": str(item.get("label") or ""),
+            "exists": False,
+            "readable": False,
+            "writable": False,
+            "status": "invalid",
+            "reason": "",
+        }
+        if not raw:
+            entry["reason"] = "路径为空"
+            out.append(entry)
+            continue
+        try:
+            target = Path(check(raw, what=entry["label"] or "目录", must_exist=False, st=st))
+        except PathDenied as e:
+            entry["reason"] = str(e)
+            out.append(entry)
+            continue
+        entry["path"] = str(target)
+
+        if not target.exists():
+            # 还没创建：看最近一个已存在的上级目录能不能写，决定「会自动创建」还是「创建不了」
+            parent = target.parent
+            while not parent.exists() and parent != parent.parent:
+                parent = parent.parent
+            writable, why = False, ""
+            try:
+                probe = os.scandir(parent)
+                probe.close()
+                writable = os.access(str(parent), os.W_OK)
+                if not writable:
+                    why = "上级目录不可写"
+            except PermissionError:
+                why = "上级目录没有读取权限"
+            except OSError as e:
+                why = f"上级目录无法访问：{e}"
+            entry["writable"] = bool(writable)
+            if writable:
+                entry["status"] = "missing"
+                entry["reason"] = "目录还不存在，首次使用时会自动创建"
+            else:
+                entry["status"] = "blocked"
+                entry["reason"] = why or "目录不存在且无法创建"
+            out.append(entry)
+            continue
+
+        entry["exists"] = True
+        if not target.is_dir():
+            entry["status"] = "blocked"
+            entry["reason"] = "这个路径不是文件夹"
+            out.append(entry)
+            continue
+
+        readable, reason = True, ""
+        try:
+            with os.scandir(target) as it:
+                next(it, None)
+        except PermissionError:
+            readable, reason = False, "应用没有读取权限（飞牛未把这个目录授权给本应用）"
+        except OSError as e:
+            readable, reason = False, f"目录无法读取：{e}"
+        entry["readable"] = readable
+        if not readable:
+            entry["status"] = "denied"
+            entry["reason"] = reason
+            out.append(entry)
+            continue
+
+        writable = os.access(str(target), os.W_OK)
+        entry["writable"] = writable
+        if writable:
+            entry["status"] = "ok"
+        else:
+            entry["status"] = "readonly"
+            entry["reason"] = "目录可读，但服务用户没有写入权限"
+        out.append(entry)
+    return out
+
+
 def list_roots(st=None) -> list[dict[str, str]]:
     """给目录选择器的快捷入口：只返回允许范围内的根目录，绝不返回 `/` 或 `/etc`。"""
     out: list[dict[str, str]] = []

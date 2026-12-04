@@ -232,8 +232,27 @@ export type CacheSweepResult = CacheInfo & {
 
 export type HistoryItem = Video & { position: number; watched_at: string }
 
+/**
+ * 目录权限探测结论（恢复备份后用）：飞牛的文件授权按应用授予，卸载重装会被回收，
+ * 备份文件里没有这层信息，所以导入后要逐目录确认「本应用到底读不读得到」。
+ */
+export type AccessStatus = 'ok' | 'readonly' | 'denied' | 'missing' | 'blocked' | 'invalid'
+
+export type AccessItem = {
+  path: string
+  kind: 'source' | 'tag' | 'setting' | string
+  label: string
+  exists: boolean
+  readable: boolean
+  writable: boolean
+  status: AccessStatus
+  reason: string
+}
+
 export type ImportResult = {
   ok: boolean
+  rejected: { kind: string; path: string; reason: string }[]
+  access: AccessItem[]
   applied: {
     settings: string[]
     sources_added: number
@@ -343,6 +362,8 @@ export const api = {
   updateSource: (id: number, path: string) => put<{ ok: boolean; source: Source }>(`/sources/${id}`, { path }),
   browse: (path?: string) => get<{ path: string; parent: string | null; dirs: DirEntry[] }>(`/fs/list${path ? `?path=${encodeURIComponent(path)}` : ''}`),
   fsRoots: () => get<{ roots: DirEntry[]; home: string }>('/fs/roots'),
+  fsAccess: (paths: (string | { path: string; kind?: string; label?: string })[]) =>
+    post<{ items: AccessItem[] }>('/fs/access', { paths }),
 
   // 扫描/任务
   scan: (body: { source_ids?: number[]; tag_ids?: number[]; full?: boolean } = {}) =>
