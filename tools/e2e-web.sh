@@ -27,6 +27,9 @@ if curl -s -m 1 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then
 fi
 
 echo "→ 启动服务 :$PORT（数据 $DATA）"
+# 文件接口只允许存储池内的路径（videosorter/fsguard.py）。E2E 的数据目录和源目录都在 /tmp 下，
+# 不是存储池，所以显式声明允许范围，否则「添加源目录」会被 400 拒掉。
+export VIDEOSORTER_ALLOWED_ROOTS="${VIDEOSORTER_ALLOWED_ROOTS:-$DATA:$SRC}"
 ( cd "$ROOT/server" && PYTHONPATH="$ROOT/server" exec "$PY" -m videosorter \
     --host 127.0.0.1 --port "$PORT" --data-dir "$DATA" --web-dir "$ROOT/web/dist" ) \
   > /tmp/vs-e2e-server.log 2>&1 &

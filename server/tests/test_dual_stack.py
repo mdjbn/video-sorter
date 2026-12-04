@@ -39,10 +39,23 @@ IPV6_OK = _has_ipv6()
 
 
 @pytest.mark.skipif(not IPV6_OK, reason="这台机器没有可用的 IPv6 回环，测不了双栈")
+def _bind_retry(host: str, attempts: int = 20):
+    """抢端口有竞态：_free_port() 只保证那一刻 IPv4 空闲，紧跟着 IPv6 再绑同一个
+    端口号时可能已被别的进程/用例占走（跑全量时机器上还开着实例，实测会偶发失败）。
+    撞了就换个端口重试，别把环境抖动算成功能坏了。"""
+    last: OSError | None = None
+    for _ in range(attempts):
+        try:
+            return _bind_sockets(host, _free_port())
+        except OSError as exc:  # 端口被抢
+            last = exc
+    raise AssertionError(f"{host!r} 连续 {attempts} 次都没能绑上双栈端口：{last}")
+
+
 def test_wildcard_host_binds_both_families() -> None:
     """0.0.0.0 / :: / 空 都表示「全网卡」，必须 IPv4 + IPv6 各一个 socket。"""
     for host in ("0.0.0.0", "::", ""):
-        socks = _bind_sockets(host, _free_port())
+        socks = _bind_retry(host)
         try:
             families = {s.family for s in socks}
             assert socket.AF_INET in families, f"{host!r} 没绑 IPv4"
@@ -55,7 +68,7 @@ def test_wildcard_host_binds_both_families() -> None:
 @pytest.mark.skipif(not IPV6_OK, reason="这台机器没有可用的 IPv6 回环，测不了双栈")
 def test_ipv6_socket_is_v6only() -> None:
     """IPv6 那个 socket 必须设 IPV6_V6ONLY=1，否则会和 IPv4 socket 抢同一端口。"""
-    socks = _bind_sockets("0.0.0.0", _free_port())
+    socks = _bind_retry("0.0.0.0")
     try:
         v6 = [s for s in socks if s.family == socket.AF_INET6]
         assert len(v6) == 1

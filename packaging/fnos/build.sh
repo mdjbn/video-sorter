@@ -109,6 +109,15 @@ else
     --target "$PROJ/app/vendor" -r "$ROOT/server/requirements.txt"
 fi
 
+# 依赖自检：arm 是交叉下载 aarch64 wheel，PyPI 抖动时 pip 可能解析出一套**老版本**
+# （2026-12-04 就出现过 pydantic 1.10.27 + fastapi 0.125 的组合，装到 NAS 上直接起不来），
+# 而打包本身不报错，所以这里显式拦住：pydantic 必须是 2.x 且有 pydantic_core。
+if ! ls "$PROJ/app/vendor"/pydantic-2.*.dist-info >/dev/null 2>&1 || [ ! -d "$PROJ/app/vendor/pydantic_core" ]; then
+  echo "    依赖解析结果不对：$(ls "$PROJ/app/vendor" | grep -i '^pydantic' | tr '\n' ' ')" >&2
+  die "app/vendor 里的 pydantic 不是 2.x（多半是网络抖动导致 pip 选到了老版本），请重跑本脚本"
+fi
+say "    依赖自检通过：$(ls "$PROJ/app/vendor" | grep -E '^pydantic-|^fastapi-' | tr '\n' ' ')"
+
 # 去掉第三方依赖里的字节码缓存，减小体积
 find "$PROJ/app/vendor" -type d -name "__pycache__" -prune -exec rm -rf {} + 2>/dev/null || true
 find "$PROJ/app/vendor" -name "*.pyc" -delete 2>/dev/null || true

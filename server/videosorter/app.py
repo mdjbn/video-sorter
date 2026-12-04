@@ -183,22 +183,32 @@ def create_app(cfg: Config | None = None, web_dir: Path | str | None = None,
                             status_code=exc.status_code)
 
     if wd and (wd / "index.html").exists():
-        _index_html = (wd / "index.html").read_text(encoding="utf-8")
         # 走 fnOS 网关时页面挂在 /app/<前缀>/ 下，而构建产物用的是相对路径（vite base './'）。
         # 注入 <base href="前缀/"> 后，相对资源与 vue-router 的 history 基准都会跟着前缀走，
         # 宿主给的地址带不带结尾斜杠都能正常加载 —— 飞牛自家应用也是这么做的。
-        _index_cache: dict[str, str] = {}
+        #
+        # 缓存按 index.html 的 mtime_ns 失效：热更新/重新构建网页端后资源哈希会变，
+        # 缓存住旧内容会让浏览器去要已经不存在的 assets（表现为整页空白 + 一堆 404）。
+        _index_path = wd / "index.html"
+        _index_cache: dict[str, tuple[int, str]] = {}
 
         def _index_for(prefix: str) -> str:
-            if not prefix:
-                return _index_html
+            try:
+                stamp = _index_path.stat().st_mtime_ns
+                html = _index_path.read_text(encoding="utf-8")
+            except OSError:
+                return ""
             cached = _index_cache.get(prefix)
-            if cached is None:
+            if cached is not None and cached[0] == stamp:
+                return cached[1]
+            if prefix:
                 tag = f'<base href="{prefix}/">'
-                cached = (_index_html.replace("<head>", "<head>" + tag, 1)
-                          if "<head>" in _index_html else tag + _index_html)
-                _index_cache[prefix] = cached
-            return cached
+                out = (html.replace("<head>", "<head>" + tag, 1)
+                       if "<head>" in html else tag + html)
+            else:
+                out = html
+            _index_cache[prefix] = (stamp, out)
+            return out
 
         assets = wd / "assets"
         if assets.exists():

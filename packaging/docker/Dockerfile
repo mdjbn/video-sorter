@@ -30,7 +30,8 @@ ENV PYTHONUNBUFFERED=1 \
 # 上传目录固定放进数据卷，不要跟着源目录散落在 /videos 里；监听地址/端口给个默认
 ENV VIDEOSORTER_UPLOAD_DIR=/data/uploads \
     VIDEOSORTER_HOST=0.0.0.0 \
-    VIDEOSORTER_PORT=8080
+    VIDEOSORTER_PORT=8080 \
+    VIDEOSORTER_ALLOWED_ROOTS=/videos:/data
 
 # ffmpeg/ffprobe 是硬依赖：封面、时长、HLS 转码都要用
 RUN apt-get update \

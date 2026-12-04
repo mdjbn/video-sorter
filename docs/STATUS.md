@@ -20,7 +20,7 @@ chmod +x run.sh
 
 | 模块 | 项目 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| 后端 | 接口/扫描/播放/整理/撤销/上传/发现 | ✅ 本机通过 | `cd server && .venv/bin/python -m pytest -q` → **200 passed**（Windows 上跳过 9 个只读目录用例，见下）|
+| 后端 | 接口/扫描/播放/整理/撤销/上传/发现 | ✅ 本机通过 | `cd server && .venv/bin/python -m pytest -q` → **214 passed**（Windows 上跳过 9 个只读目录用例，见下）|
 | 后端 | Range 播放 + 按需 HLS 转码 | ✅ 本机通过 | pytest 内 mkv→HLS 用例（`index.m3u8` + `seg00000.ts`）|
 | 网页端 | 类型检查 + 生产构建 | ✅ 本机通过 | `cd web && npx vue-tsc --noEmit && npm run build:only` |
 | 网页端 | 端到端（登录/播放/打标签/主题/整理/撤销/管理页） | ✅ 本机通过 | `bash tools/e2e-web.sh` → **22/22 PASS**（CI：`.github/workflows/e2e.yml`；含「默认口令登录后要求先设新密码」）|
@@ -38,6 +38,7 @@ chmod +x run.sh
 | 文档 | README 更新到 v1.4.1（提交 `bbb63d1`） | ✅ 已推送 | 287→332 行：修正 fpk 体积/测试数字/thumb_position/配置示例，补扫描队列、目录规则、缓存上限、平板适配、强制改密与路径校验，新增平板截图四张 |
 | 上架自查 | 路径安全 + 首装默认口令（v1.4.1 已发布） | ✅ 本机+真机通过 | 上传文件名/目录参数校验（8 个新用例）；默认口令登录后强制设新密码（网页卡片切换 + 安卓不可关闭弹窗，4 个新用例）；后端 192 passed、安卓 34/34、网页 e2e 22/22 |
 | 网关 | 桌面图标改走飞牛统一网关（v1.4.5，已发布） | ✅ 真机通过 | HTTPS 桌面里不再白屏；`/app/com-videosorter-app` 前缀剥离 + `<base href>` 注入；nginx 日志 149 条网关请求全 200，播放（range 206）/上传/下载 App 均通过；后端 200 passed；签名 fpk `dist/fnos/videosorter-1.4.5-x86.fpk` |
+| 上架整改 | 文件接口路径限制（未发版，§8.53） | ✅ 本机验证通过 | 新增 `server/videosorter/fsguard.py`：只放行存储池 `/vol*` + 应用数据目录 + 已配置目录；`..`/`%2e%2e`/前缀伪装/软链逃逸全拒。接入 sources（增改+列目录）、tags、settings（含导入 `rejected`）、upload；`/api/fs/roots` 不再摆出根目录与主目录。测试 214 passed（+14）、e2e 22/22、`vue-tsc`+build 通过；18946 实例 curl 实测 `/etc`、`/tmp`、`/` 全 400，池内目录照常 |
 | 发布 | v1.4.5（网关 + 包名变更） | ✅ 已发布（**CI 重编**：五 job 全绿，Release 六附件齐全） | 版本 1.4.5 / versionCode 10405；包名改 `com.videosorter.app`（从 1.4.1 升级需先卸载旧版、选保留数据）；**附件里的 fpk 由 CI 用开发者证书签名，`distributor/maintainer = mdjbn`**（tag 已移到 `49a95ee`，Release id 466876442）；后端 200 passed、e2e 22/22、安卓 34/34、vue-tsc 通过；真机（飞牛桌面窗口）实测播放/上传/下载 App 正常 |
 | 发布 | v1.4.1（上架自查加固） | ✅ 已发布（CI 五 job 全绿，Release 六附件齐全） | 版本 1.4.1 / versionCode 10401；签名未变可覆盖升级；线上 18610 与 18942 开发实例都是 1.4.1（18942 于 2026-12-02 已停、`/tmp` 被清，需要时按 §3 重起） |
 | 发布 | v1.4.0（平板适配） | ✅ 已发布（CI 五 job 全绿，Release 六附件齐全） | 版本号九处 + 两处 changelog 已改；后端 180 passed、安卓单测 34/34、网页 e2e 21/21、vue-tsc 通过；APK `10400 / 1.4.0` 签名 `476ee598…c225`；fpk 31,746,772 B 解包核对 1.4.0；平板已装 1.4.0 |
@@ -122,6 +123,7 @@ cd src-tauri && cargo check --target x86_64-pc-windows-gnu
 | 改缓存上限 → 2 GB | toast「已保存，重新进入播放页后生效」，卡片显示「2 GB · 越滑越顺，但会占手机空间」；`run-as … cat shared_prefs/vs_session.xml` → `media_cache_mb="2048"`；进播放页再回来两处都稳定 2 GB |
 | 整理 → 目标目录不可写 | 红块「1 个被跳过：目标目录不可写」+ 常见原因说明 + 「知道了」 |
 | 整理 → 整批失败 | 红块「上次整理失败」+ 后端 detail 原文 |
+| 上架整改 1.4.10 | 新装 0 标签、选择器只列存储池、上一级可回、首次引导 | ✅ 本机通过 | pytest 219 passed、vue-tsc/build、puppeteer 实测 5 项 |
 | 整理 → 部分成功 | 「整理 2 个 → 旅行 / 美食」+「撤销」；红块「1 个被跳过」；待整理剩 1 个 |
 | 启动 / 播放 / 连通性 | 1.3.6 App 连 1.3.6 后端正常播放，关于页显示 v1.3.6 |
 

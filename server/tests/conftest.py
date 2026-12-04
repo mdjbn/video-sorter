@@ -36,6 +36,46 @@ def make_video(path: Path, kind: str = "mp4") -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def _allow_tmp_roots(tmp_path: Path, monkeypatch):
+    """把「允许访问的存储池」限定在本次测试的临时目录。
+
+    文件接口的路径守卫（videosorter.fsguard）默认只放行存储池（/vol1 之类），
+    测试里的源目录都在 tmp_path 下，所以显式声明允许范围。同时这也顺带保证了
+    「不许访问 /etc、/tmp 其它位置」的行为在测试里同样是默认值。
+    """
+    monkeypatch.setenv("VIDEOSORTER_ALLOWED_ROOTS", str(tmp_path))
+    # 飞牛注入的这几个变量在开发机上也有值（当前进程就是被 fnOS 拉起来的），
+    # 不清掉的话测试里「允许范围」会混进宿主应用的目录，断言就不干净了。
+    for key in ("TRIM_APPDEST", "TRIM_PKGVAR", "TRIM_DATA_SHARE_PATHS"):
+        monkeypatch.delenv(key, raising=False)
+    yield
+
+
+# 生产环境（1.4.10 起）新装不预置任何标签，但绝大多数用例需要一个「已经配好标签」的世界，
+# 所以测试夹具统一先造这 5 个标签。想验证「新装一个标签都没有」的用例自己建库（见
+# tests/test_fresh_install.py）。
+FIXTURE_TAGS = [
+    ("旅行", "#f4a259"),
+    ("美食", "#ef5b7b"),
+    ("运动", "#4cc9f0"),
+    ("学习", "#9b8cff"),
+    ("待整理", "#8d98a8"),
+]
+
+
+def seed_fixture_tags(cfg: Config) -> None:
+    from videosorter.db import Database, now_iso
+
+    db = Database(cfg)
+    base = cfg.data_dir / "organized"
+    for i, (name, color) in enumerate(FIXTURE_TAGS):
+        db.execute(
+            "INSERT INTO tags (name, color, dir_path, sort_order, created_at) VALUES (?,?,?,?,?)",
+            (name, color, str(base / name), i, now_iso()),
+        )
+
+
 @pytest.fixture()
 def env(tmp_path: Path):
     data = tmp_path / "data"
@@ -45,6 +85,7 @@ def env(tmp_path: Path):
     make_video(src / "周末骑行.mkv", "mkv")
     make_video(src / "美食制作.avi", "avi")
     cfg = Config(data)
+    seed_fixture_tags(cfg)
     app = create_app(cfg)
     from fastapi.testclient import TestClient
     with TestClient(app) as client:

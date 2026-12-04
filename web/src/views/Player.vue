@@ -532,10 +532,9 @@ async function createTagAndTag() {
     newTag.err = e instanceof ApiError ? e.message : '创建失败'
   }
 }
-const newTagPath = computed(() => {
-  const base = '/volume1/videos/整理/'
-  return base + (newTag.name.trim() || '新标签名')
-})
+// 默认目标目录由服务端按「数据目录/organized/<标签名>」决定，这里不再编造绝对路径，
+// 免得跟真实位置对不上（以前写死 /volume1/videos/整理/，那是群晖的路径习惯）。
+const newTagPath = computed(() => `标签目录/${newTag.name.trim() || '新标签名'}`)
 
 // ---------- 重命名 / 删除 ----------
 const rename = reactive({ show: false, value: '', err: '', busy: false })

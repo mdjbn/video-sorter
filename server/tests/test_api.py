@@ -225,9 +225,10 @@ def test_settings_and_info(env):
     login(c)
     info = c.get("/api/info").json()
     assert info["media_ready"] is True
-    r = c.put("/api/settings", json={"root_dir": "/tmp/vs-root-test", "thumb_position": 0.2})
+    root = str(env["src"].parent / "vs-root-test")
+    r = c.put("/api/settings", json={"root_dir": root, "thumb_position": 0.2})
     assert r.status_code == 200
-    assert c.get("/api/settings").json()["settings"]["root_dir"] == "/tmp/vs-root-test"
+    assert c.get("/api/settings").json()["settings"]["root_dir"] == root
 
 
 def test_change_password(env):

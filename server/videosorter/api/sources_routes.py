@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import string
 import threading
 from pathlib import Path
 from typing import Any
@@ -11,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..db import now_iso
+from ..fsguard import PathDenied, allowed_roots, check as check_fs, ensure_dir, list_roots
 from ..pathmatch import under_dir
 from ..state import get_state
 from .deps import require_user
@@ -152,10 +152,12 @@ def add_source(body: SourceIn, user: dict[str, Any] = Depends(require_user)) -> 
     raw = body.path.strip().strip('"')
     if not raw:
         raise HTTPException(status_code=400, detail="请填写目录路径")
-    p = Path(raw).expanduser()
-    if not p.exists() or not p.is_dir():
-        raise HTTPException(status_code=400, detail=f"目录不存在或不可访问：{raw}")
-    path = str(p.resolve())
+    try:
+        # 只允许存储池里的路径（上架审核要求：不能把 /etc、/tmp、系统根目录加成视频源）
+        p = check_fs(raw, what="源文件夹", st=st)
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    path = str(p)
     if st.db.query_one("SELECT id FROM sources WHERE path=?", (path,)):
         raise HTTPException(status_code=400, detail="这个目录已经添加过了")
     check_source_path(st, path)
@@ -180,14 +182,11 @@ def update_source(source_id: int, body: SourceIn,
     raw = body.path.strip().strip('"')
     if not raw:
         raise HTTPException(status_code=400, detail="请填写目录路径")
-    p = Path(raw).expanduser()
     try:
-        p.mkdir(parents=True, exist_ok=True)
-    except OSError as e:
-        raise HTTPException(status_code=400, detail=f"目录不可创建或不可访问：{raw}：{e}") from e
-    if not p.exists() or not p.is_dir():
-        raise HTTPException(status_code=400, detail=f"目录不存在或不可访问：{raw}")
-    path = str(p.resolve())
+        p = ensure_dir(raw, what="源文件夹", st=st)
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    path = str(p)
     if (row["kind"] or "") == "upload":
         if not os.access(path, os.W_OK):
             raise HTTPException(status_code=400, detail=f"目录不可写：{path}")
@@ -253,9 +252,30 @@ def delete_source(source_id: int, user: dict[str, Any] = Depends(require_user)) 
 @router.get("/fs/list")
 def list_dirs(path: str = "", user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     """给网页端的目录选择器用：列出某个目录下的子目录。"""
-    target = Path(path).expanduser() if path else Path.home()
-    if not target.exists() or not target.is_dir():
-        raise HTTPException(status_code=400, detail="目录不存在")
+    st = get_state()
+    sep = "\\" if os.name == "nt" else "/"
+    if not (path or "").strip():
+        # 没传路径时给入口列表（只有存储池）。此时 parent 为空，前端「上一级」是灰的，
+        # 因为已经在最顶层了。
+        roots = list_roots(st)
+        return {"path": "", "parent": "", "sep": sep,
+                "dirs": [{"name": r["name"], "path": r["path"]} for r in roots][:500]}
+    try:
+        target = check_fs(path, what="目录", st=st)
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    # 上一级：存储池根目录本身就是顶层，再往上就是入口列表，所以这里给空字符串。
+    # （以前一律用 target.parent，导致 /vol1 的「上一级」指向 /，而 / 不在允许范围内，
+    #  前端就把按钮置灰了，用户反馈「进入存储空间后回不去」。）
+    parent = ""
+    roots = {str(p) for p in allowed_roots(st)}
+    if str(target) not in roots and target.parent != target:
+        cand = str(target.parent)
+        try:
+            check_fs(cand, what="目录", st=st)
+            parent = cand
+        except PathDenied:
+            parent = ""
     dirs: list[dict[str, str]] = []
     try:
         for entry in sorted(target.iterdir(), key=lambda x: x.name.lower()):
@@ -263,44 +283,28 @@ def list_dirs(path: str = "", user: dict[str, Any] = Depends(require_user)) -> d
                 continue
             try:
                 if entry.is_dir():
-                    dirs.append({"name": entry.name, "path": str(entry)})
+                    # 软链可能指到允许范围外（/vol1/share/link -> /etc），按真实位置再判一次
+                    real = Path(os.path.realpath(entry))
+                    if not (real == target or target in real.parents or str(real).startswith(str(target) + os.sep)):
+                        continue
+                    dirs.append({"name": entry.name, "path": str(real)})
             except OSError:
                 continue
     except PermissionError:
-        raise HTTPException(status_code=403, detail="没有权限读取这个目录") from None
-    parent = str(target.parent) if target.parent != target else ""
-    sep = "\\" if os.name == "nt" else "/"
+        # 存储池根目录常常是 d---------（飞牛用 ACL 单独授权），服务用户读不了也不该整页报错：
+        # 返回空列表 + denied 标记，前端显示一行灰字提示，「上一级」仍然可点。
+        return {"path": str(target), "parent": parent, "sep": sep, "dirs": [], "denied": True}
     return {"path": str(target), "parent": parent, "sep": sep, "dirs": dirs[:500]}
 
 
 @router.get("/fs/roots")
 def fs_roots(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
-    """目录选择器的快捷入口：返回这台机器上常见的几个根目录。"""
+    """目录选择器的快捷入口：只返回存储池 / 应用数据 / 已添加的目录。
+
+    以前这里会把「根目录 /」和用户主目录直接摆出来，等于在界面上暴露系统根——
+    上架审核要求文件接口限制在存储池内，所以入口也一起收窄（见 fsguard.list_roots）。
+    """
     st = get_state()
-    roots: list[dict[str, str]] = []
-
-    def add(name: str, path: str | Path | None) -> None:
-        if path is None or str(path).strip() == "":
-            return
-        p = Path(str(path))
-        try:
-            if not p.is_dir():
-                return
-        except OSError:
-            return
-        key = str(p)
-        if any(r["path"] == key for r in roots):
-            return
-        roots.append({"name": name, "path": key})
-
-    add("主目录", Path.home())
-    if os.name == "nt":
-        for letter in string.ascii_uppercase:
-            add(f"{letter}: 盘", f"{letter}:\\")
-    else:
-        add("根目录", "/")
-        for candidate in ("/vol1", "/volume1", "/mnt", "/media", "/srv", "/data"):
-            add(candidate, candidate)
-    add("数据目录", getattr(st.cfg, "data_dir", None))
-    add("整理根目录", st.cfg.get("root_dir"))
-    return {"roots": roots, "home": str(Path.home())}
+    roots = list_roots(st)
+    home = str(Path.home())
+    return {"roots": roots, "home": home if any(r["path"] == home for r in roots) else ""}

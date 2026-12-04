@@ -5,6 +5,9 @@ import Login from './components/Login.vue'
 import Icon from './components/Icon.vue'
 import { withBase } from './base'
 import { api, onApiError } from './api'
+import { warmupHostPicker } from './fnos'
+import Onboarding from './components/Onboarding.vue'
+import { maybeOpenOnboarding } from './onboard'
 import { toastState } from './toast'
 
 const router = useRouter()
@@ -44,6 +47,8 @@ async function check() {
     const res = await api.me()
     user.value = res.user
     authed.value = true
+    // 第一次打开（登录后）弹一次使用流程
+    maybeOpenOnboarding()
   } catch {
     authed.value = false
   } finally {
@@ -54,6 +59,9 @@ async function check() {
 onMounted(() => {
   check()
   loadPromo()
+  // 在飞牛桌面里提前探一次宿主桥接：第三方应用的 iframe 没有桥接，
+  // 探完标记为不可用，之后点「选择文件夹」直接用内置目录浏览（不用等超时）。
+  warmupHostPicker()
   off = onApiError((status) => {
     if (status === 401) {
       authed.value = false
@@ -66,6 +74,7 @@ onUnmounted(() => off?.())
 function onLogin(u: { id: number; username: string }) {
   user.value = u
   authed.value = true
+  maybeOpenOnboarding()
   // 登录后进入播放页（用户要求：网页端以播放页为主页面）
   if (router.currentRoute.value.path !== '/') router.replace('/')
   else window.dispatchEvent(new CustomEvent('vs:logged-in'))
@@ -98,6 +107,8 @@ defineExpose({ user })
     <a v-else class="promo-btn" :href="promoReleases" target="_blank" rel="noopener">下载 App</a>
     <button class="promo-close" aria-label="关闭" @click="dismissPromo()"><Icon name="close" :size="14" /></button>
   </div>
+
+  <Onboarding />
 
   <div class="toast" :class="{ show: toastState.show, err: toastState.err }">
     <span class="tdot" />{{ toastState.text }}

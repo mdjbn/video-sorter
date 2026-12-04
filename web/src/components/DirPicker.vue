@@ -12,43 +12,51 @@ const emit = defineEmits<{
 const cur = ref('')
 const parent = ref<string | null>(null)
 const dirs = ref<DirEntry[]>([])
-const roots = ref<DirEntry[]>([])
 const jump = ref('')
 const loading = ref(false)
 const err = ref('')
+const denied = ref(false)
+// 停在入口列表时不能再往上（path 为空）；进到任意一层都能回上一级，
+// 存储池根目录的上一级就是入口列表（parent 为空字符串），所以这里不能只看 parent。
+const canUp = ref(false)
 
 async function load(path?: string) {
   loading.value = true
   err.value = ''
+  denied.value = false
   try {
     const r = await api.browse(path)
     cur.value = r.path
     parent.value = r.parent
     dirs.value = r.dirs
+    denied.value = !!(r as any).denied
     jump.value = r.path
+    canUp.value = !!r.path
   } catch (e: any) {
     err.value = e?.message || '读取目录失败'
     dirs.value = []
+    canUp.value = false
   } finally {
     loading.value = false
   }
 }
 
-async function loadRoots() {
-  if (roots.value.length) return
-  try {
-    roots.value = (await api.fsRoots()).roots
-  } catch {
-    roots.value = []
+// 打开时优先落到当前值；如果那个目录不在允许范围内（比如老配置里的路径），
+// 退回「存储池入口」列表，而不是把用户卡在一个红字错误上。
+async function openAt(start?: string) {
+  const s = (start || '').trim()
+  if (s) {
+    await load(s)
+    if (!err.value) return
   }
+  await load('')
 }
 
 watch(
   () => props.open,
   (v) => {
     if (!v) return
-    loadRoots()
-    load(props.start || '')
+    openAt(props.start)
   },
 )
 
@@ -56,7 +64,9 @@ function enter(path: string) {
   load(path)
 }
 function up() {
-  if (parent.value) load(parent.value)
+  if (!canUp.value) return
+  // parent 为空字符串表示「回到入口列表」，不能拿它当空值跳过。
+  load(parent.value || '')
 }
 function go() {
   const p = jump.value.trim()
@@ -73,19 +83,13 @@ function close() {
 </script>
 
 <template>
-  <div v-if="open" class="modal-mask show" @click.self="close">
+  <div v-if="open" class="modal-mask show dp-mask" @click.self="close">
     <div class="modal dirp">
       <h3>{{ title || '选择文件夹' }}</h3>
       <p>点文件夹进到下一级，最后点「选择这个文件夹」。</p>
 
-      <div v-if="roots.length" class="dp-roots">
-        <button v-for="r in roots" :key="r.path" class="chip" :title="r.path" @click="enter(r.path)">
-          {{ r.name }}
-        </button>
-      </div>
-
       <div class="dp-bar">
-        <button class="btn ghost sm" :disabled="!parent" title="上一级" @click="up">
+        <button class="btn ghost sm" :disabled="!canUp" title="上一级" @click="up">
           <Icon name="chevron-left" :size="14" />上一级
         </button>
         <input v-model="jump" class="field" spellcheck="false" placeholder="也可以直接输入路径" @keyup.enter="go" />
@@ -100,10 +104,11 @@ function close() {
         </button>
         <div v-if="loading" class="dp-hint">读取中…</div>
         <div v-else-if="err" class="dp-hint err">{{ err }}</div>
+        <div v-else-if="denied" class="dp-hint">这个文件夹当前没有读取权限（可以点「上一级」返回）</div>
         <div v-else-if="!dirs.length" class="dp-hint">这个文件夹下没有子文件夹</div>
       </div>
 
-      <div class="dp-cur" :title="cur">当前：<b>{{ cur || '—' }}</b></div>
+      <div class="dp-cur" :title="cur">当前：<b>{{ cur || '存储空间（入口）' }}</b></div>
       <div class="modal-actions">
         <button class="btn ghost" @click="close">取消</button>
         <button class="btn primary" :disabled="!cur" @click="choose">
@@ -115,14 +120,14 @@ function close() {
 </template>
 
 <style scoped>
+/* 目录选择器经常是从别的弹窗里点开的（比如「新建标签」），而弹窗都是 z-index: 60。
+   同层级时后渲染的压上面，标签弹窗在 DOM 里排在选择器之后，于是选择器会被盖住。
+   这里单独抬到 90（toast 是 120，仍在最上）。 */
+.dp-mask {
+  z-index: 90;
+}
 .dirp {
   max-width: 560px;
-}
-.dp-roots {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 10px 0 0;
 }
 .dp-bar {
   display: flex;

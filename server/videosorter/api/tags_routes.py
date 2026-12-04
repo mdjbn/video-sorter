@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..db import now_iso
+from ..fsguard import PathDenied, check as check_fs
 from ..organizer import default_tag_dir, resolve_tag_dir
 from ..state import get_state
 from .deps import require_user
@@ -47,6 +48,12 @@ def check_tag_dir(st, dir_path: str, *, exclude_tag_id: int | None = None) -> st
     if not raw:
         raise HTTPException(status_code=400, detail="请填写这个标签的目标文件夹")
     path = norm_path(raw)
+
+    # 只允许存储池里的路径（上架审核要求；/etc、/tmp、系统根都不能当标签目标目录）
+    try:
+        path = str(check_fs(raw, what="标签的目标文件夹", must_exist=False, st=st))
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
     for src in _source_paths(st):
         if overlaps(path, src):

@@ -27,7 +27,7 @@ def _web_dir(tmp_path) -> pathlib.Path:
     d.mkdir(exist_ok=True)
     (d / "index.html").write_text(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>t</title></head>"
-        "<body><div id=app></div></body></html>",
+        "<body><div id=app></div><script src=\"./assets/index-AAA.js\"></script></body></html>",
         encoding="utf-8",
     )
     return d
@@ -102,3 +102,24 @@ def test_direct_index_has_no_base_href(tmp_path):
         r = c.get("/")
         assert r.status_code == 200
         assert '<base href="/app/' not in r.text
+
+def test_index_cache_follows_rebuild(tmp_path):
+    """重新构建网页端（index.html 换了资源哈希）后必须立刻返回新内容。
+
+    以前把注入过 <base> 的 HTML 永久缓存在内存里，热更新后浏览器会去要
+    已经不存在的 assets，整页空白 + 一堆 404。
+    """
+    web = _web_dir(tmp_path)
+    with TestClient(create_app(Config(tmp_path / "data"), web_dir=web, url_prefix=DASHED)) as c:
+        first = c.get(f"{DASHED}/")
+        assert "index-AAA.js" in first.text
+        (web / "index.html").write_text(
+            '<!doctype html><html><head><title>t</title></head>'
+            '<body><script src="./assets/index-BBB.js"></script></body></html>',
+            encoding="utf-8",
+        )
+        second = c.get(f"{DASHED}/")
+        assert "index-BBB.js" in second.text
+        assert "index-AAA.js" not in second.text
+        assert f'<base href="{DASHED}/">' in second.text
+

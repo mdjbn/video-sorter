@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from ..config import DEFAULTS
 from ..db import now_iso
+from ..fsguard import PathDenied, check as check_fs
 from ..state import get_state
 from .deps import require_user
 
@@ -61,6 +62,15 @@ def put_settings(body: SettingsIn, user: dict[str, Any] = Depends(require_user))
                 patch[key] = max(0, min(hi, int(patch[key])))
             except (TypeError, ValueError):
                 patch.pop(key)
+    # 上传目录 / 整理根目录都要落在存储池里（上架审核要求：不能让文件接口写到系统目录）
+    for key, label in (("upload_dir", "上传目录"), ("root_dir", "整理根目录")):
+        text = str(patch.get(key) or "").strip()
+        if not text:
+            continue
+        try:
+            patch[key] = str(check_fs(text, what=label, must_exist=False, st=st))
+        except PathDenied as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
     values = st.cfg.update(patch)
     if "transcode_encoder" in patch:
         # 换了编码器要把探测缓存清掉，否则新选择不会生效
@@ -229,6 +239,18 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
     if "discovery_port" in patch and not (1 <= int(patch["discovery_port"]) <= 65535):
         patch.pop("discovery_port")
 
+    # 备份文件里的路径同样要过存储池守卫：导入不是绕过文件接口限制的后门
+    rejected: list[dict[str, str]] = []
+    for key, label in (("upload_dir", "上传目录"), ("root_dir", "整理根目录")):
+        text = str(patch.get(key) or "").strip()
+        if not text:
+            continue
+        try:
+            patch[key] = str(check_fs(text, what=label, must_exist=False, st=st))
+        except PathDenied as e:
+            patch.pop(key, None)
+            rejected.append({"kind": "setting", "path": text, "reason": str(e)})
+
     if patch:
         st.cfg.update(patch)
     restart_required = bool({"port", "host"} & set(patch))
@@ -238,6 +260,11 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
     for entry in body.sources or []:
         path = (entry.path or "").strip()
         if not path or (entry.kind or "") == "upload":
+            continue
+        try:
+            path = str(check_fs(path, what="源文件夹", must_exist=False, st=st))
+        except PathDenied as e:
+            rejected.append({"kind": "source", "path": path, "reason": str(e)})
             continue
         if st.db.query_one("SELECT id FROM sources WHERE path=?", (path,)):
             skipped_sources += 1
@@ -257,6 +284,12 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
             continue
         color = (entry.color or "").strip() or "#8d98a8"
         dir_path = (entry.dir_path or "").strip()
+        if dir_path:
+            try:
+                dir_path = str(check_fs(dir_path, what="标签的目标文件夹", must_exist=False, st=st))
+            except PathDenied as e:
+                rejected.append({"kind": "tag", "path": dir_path, "reason": str(e)})
+                continue
         row = st.db.query_one("SELECT * FROM tags WHERE name=?", (name,))
         if row:
             st.db.execute(
@@ -285,6 +318,7 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
 
     return {
         "ok": True,
+        "rejected": rejected,
         "applied": {
             "settings": sorted(patch.keys()),
             "sources_added": added_sources,

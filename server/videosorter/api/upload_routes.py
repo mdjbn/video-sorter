@@ -106,20 +106,20 @@ def safe_upload_name(raw: str | None) -> str:
     return name
 
 
-def safe_dir(raw: str) -> Path | None:
-    """校验客户端指定的上传目录：必须是绝对路径、且不含 ".." 段。
+def safe_dir(raw: str, st=None) -> Path | None:
+    """校验客户端指定的上传目录：绝对路径、无 ".."、且必须落在存储池内。
 
-    单用户场景下允许写到任意绝对路径（用户自己的源目录本来就在别处），
-    但不接受相对路径与带 ".." 的路径，避免被拼到意外位置。
+    以前只挡了相对路径和 ".."，等于允许把文件写到任意绝对路径（/etc、/tmp…），
+    上架审核因此不通过。现在统一交给 fsguard.check 判存储池边界与符号链接。
     """
     text = (raw or "").strip()
     if not text:
         return None
-    parts = Path(text).expanduser().parts
-    if ".." in parts:
+    from ..fsguard import PathDenied, check as check_fs
+    try:
+        return check_fs(text, what="上传目录", must_exist=False, st=st)
+    except PathDenied:
         return None
-    p = Path(text).expanduser()
-    return p if p.is_absolute() else None
 
 
 @router.post("")
@@ -136,15 +136,17 @@ async def upload(file: UploadFile = File(...),
     if f".{ext}" not in VIDEO_EXTS:
         raise HTTPException(400, f"不支持的文件类型：{ext or '未知'}")
     if dir.strip():
-        target_dir = safe_dir(dir)
+        target_dir = safe_dir(dir, st)
         if target_dir is None:
-            raise HTTPException(400, f"上传目录不合法：{dir}")
+            raise HTTPException(400, f"上传目录不合法（必须位于存储池内）：{dir}")
     else:
         target_dir = _default_dir(st)
+    from ..fsguard import PathDenied, ensure_dir
     try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as e:
-        raise HTTPException(400, f"无法创建上传目录 {target_dir}：{e}") from e
+        # 目录可能还不存在：先确认父目录在存储池内，再创建，最后复核真实位置
+        target_dir = ensure_dir(str(target_dir), what="上传目录", st=st)
+    except PathDenied as e:
+        raise HTTPException(400, str(e)) from None
     if not os.access(target_dir, os.W_OK):
         raise HTTPException(400, f"上传目录不可写：{target_dir}（请检查目录权限或改回默认目录）")
     stem, suffix = Path(name).stem, Path(name).suffix

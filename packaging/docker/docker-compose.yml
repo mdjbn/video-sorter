@@ -29,6 +29,9 @@ services:
       TZ: Asia/Shanghai
       # 上传目录、整理根目录都可以用 VIDEOSORTER_* 覆盖，值不会写回 config.json
       VIDEOSORTER_UPLOAD_DIR: /data/uploads
+      # 文件接口只允许访问这些目录（容器里没有 /vol* 存储池，必须显式声明；
+      # 想再加目录就挂进来并把路径追加到冒号分隔的列表里）
+      VIDEOSORTER_ALLOWED_ROOTS: /videos:/data
       # VIDEOSORTER_ROOT_DIR: /videos/已整理
       # VIDEOSORTER_DISCOVERY: "true"
     volumes:

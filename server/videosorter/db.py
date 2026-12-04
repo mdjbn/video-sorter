@@ -108,15 +108,6 @@ CREATE TABLE IF NOT EXISTS play_history (
 );
 """
 
-DEFAULT_TAGS = [
-    ("旅行", "#f4a259"),
-    ("美食", "#ef5b7b"),
-    ("运动", "#4cc9f0"),
-    ("学习", "#9b8cff"),
-    ("待整理", "#8d98a8"),
-]
-
-
 def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
@@ -185,17 +176,9 @@ class Database:
                 c.execute("ALTER TABLE tags ADD COLUMN last_scan_at TEXT")
             if "last_scan_result" not in tcols:
                 c.execute("ALTER TABLE tags ADD COLUMN last_scan_result TEXT")
-            row = c.execute("SELECT COUNT(*) AS n FROM tags").fetchone()
-            if row and row["n"] == 0:
-                # 标签目录必须填（1.3.9 起 dir_path 是必填项）。默认落在数据目录下的
-                # organized/<标签名>：这块地方在数据目录里，天然不会和任何源目录重叠，
-                # 开箱即通过「标签目录不能嵌在源目录里」这条校验。
-                base = self.cfg.data_dir / "organized"
-                for i, (name, color) in enumerate(DEFAULT_TAGS):
-                    c.execute(
-                        "INSERT INTO tags (name, color, dir_path, sort_order, created_at) VALUES (?,?,?,?,?)",
-                        (name, color, str(base / name), i, now_iso()),
-                    )
+            # 新装不预置任何标签（1.4.10 起）：预置「旅行/美食/运动/学习/待整理」会让
+            # 用户一打开就看到一堆自己没建过的标签，还得逐个删。标签由用户自己建，
+            # 目录默认落在数据目录下的 organized/<标签名>。
 
     # ---------- settings ----------
     def get_setting(self, key: str, default: str | None = None) -> str | None:

@@ -7,6 +7,7 @@ import { api, fmtDur, fmtSize, fmtTime, waitTask, type CacheInfo, type FailedFil
 import { withBase, mediaUrl } from '../base'
 import { isFnosHost, pickDirFromHost } from '../fnos'
 import { toast, toastEach } from '../toast'
+import { openOnboarding } from '../onboard'
 import { nextThemeMode, setThemeMode, themeMode, THEME_LABEL, type ThemeMode } from '../theme'
 import '../styles/manage.css'
 
@@ -1279,6 +1280,11 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  { v: '1.4.10', text: '开箱更干净：新装不再预置「旅行 / 美食 / 运动 / 学习 / 待整理」这五个标签，标签由你自己建；目录选择器里只列真正的存储空间（不再混进 /vol01、/vol02 这类系统盘上的空目录），应用自己的数据目录和标签目录也不再摆出来；进到存储空间里之后「上一级」能点，一路可以回到最外层；第一次打开应用会弹一次使用流程（设置页右上角「使用流程」可以再看）。' },
+  { v: '1.4.9', text: '修掉内置目录浏览器被弹窗盖住（比如「新建标签」里点选择，选择器出现在弹窗后面，点不到）；目录输入框的示例路径改成 fnOS 的 /vol1；播放页「默认整理路径」不再显示编造的绝对路径。' },
+  { v: '1.4.8', text: '恢复飞牛系统的文件选择器：1.4.5 把应用改成普通 iframe（安装包 manifest 的 micro_app 关了），飞牛桌面就不给 iframe 注入宿主桥接，「选择文件夹」因此点了没反应；现在重新按微应用挂载，系统选择器恢复可用，取不到桥接时仍自动回退到内置目录浏览。' },
+  { v: '1.4.7', text: '修掉「选择文件夹」点了没反应：从 1.4.5 起应用以普通 iframe 挂在飞牛桌面里，宿主不再给第三方应用开目录选择桥接，前端一直等一个永远不会回来的握手，所以按钮毫无反应；现在握手限时 1.2 秒，超时自动改用应用内置的目录浏览（只列存储池里的目录）。同时修掉重新构建网页端后仍返回旧 index.html 导致整页 404 的问题。' },
+  { v: '1.4.6', text: '文件接口只做存储池内的路径：目录选择器、添加源文件夹/标签目标文件夹、上传目录、设置导入都只接受存储池（/vol1…）里的绝对路径，系统根目录、/etc、/tmp 既列不出来也加不进去；../ 穿越、%2e%2e 编码、目录前缀伪装、指向池外的符号链接都会被拒。升级前已经在用的目录照旧可用。' },
   { v: '1.4.5', text: '桌面图标改走飞牛统一网关：用 HTTPS 域名打开飞牛桌面时，视频整理能直接在窗口里打开，不再白屏（原因是 HTTPS 页面不允许内嵌 HTTP 服务）；网关模式下视频播放、上传、下载 App 也都正常。应用包名改为 com.videosorter.app，从 1.4.1 升级需要先卸载旧版再装（卸载时选「保留数据」）。直连 IP+端口、手机 App、Windows 桌面端访问方式完全不变。' },
   { v: '1.4.1', text: '首次使用更安全：默认口令 admin / admin1234 登录后，会先要求设置自己的密码，改完才让进（网页和手机 App 都一样）；上传加了两道路径校验，文件名里的 ../ 和奇怪的目录参数会被挡掉。' },
   { v: '1.4.0', text: '手机 App 适配平板设备：跟随设备旋转（手机也不再锁竖屏）；横屏时视频库变成多列网格；设置页改成「左边导航 + 右边内容」的主从分栏，上传下载也在右侧直接展开；整理页改成左右两栏，左边勾选标签组、右边看目标路径与视频清单；各页面内容限宽居中，底部弹层限宽。' },
@@ -1599,7 +1605,7 @@ function onResize() {
                 </div>
                 <div v-if="!sources.length" class="empty">还没有源文件夹，添加一个包含视频的目录。</div>
                 <div style="display:flex;gap:8px;margin-top:12px">
-                  <input v-model="newSource" class="field" placeholder="/volume1/videos/未整理" spellcheck="false" @keyup.enter="addSource" />
+                  <input v-model="newSource" class="field" placeholder="/vol1/videos/未整理" spellcheck="false" @keyup.enter="addSource" />
                   <button class="btn ghost dir-btn" title="选择文件夹" @click="chooseDir({ kind: 'source' })">
                     <Icon name="folder" :size="15" /><span class="dir-btn-lbl">选择</span>
                   </button>
@@ -1928,6 +1934,7 @@ function onResize() {
               <div class="m-desc">整理相关的选项都能在这里改；端口、监听地址这类启动参数仍需改配置文件后重启。</div>
             </div>
             <div class="sp" />
+            <button class="btn ghost" @click="openOnboarding"><Icon name="info" :size="15" />使用流程</button>
             <button class="btn ghost" :disabled="setLoading" @click="loadSettings"><Icon name="refresh" :size="15" />重新读取</button>
             <button class="btn primary" :disabled="setSaving" @click="saveSettingsAll">
               <Icon name="check" :size="15" />{{ setSaving ? '保存中…' : '保存设置' }}
@@ -1945,7 +1952,7 @@ function onResize() {
                 <div class="card-body">
                   <div class="form-row"><label>整理根目录（留空则跟随各标签自己的设置）</label>
                     <div class="dir-line">
-                      <input v-model="setForm.root_dir" class="field" placeholder="/volume1/videos" spellcheck="false" />
+                      <input v-model="setForm.root_dir" class="field" placeholder="/vol1/videos" spellcheck="false" />
                       <button class="btn ghost dir-btn" title="选择文件夹" @click="chooseDir({ kind: 'setting', key: 'root_dir' })">
                         <Icon name="folder" :size="15" /><span class="dir-btn-lbl">选择</span>
                       </button>
@@ -2090,7 +2097,7 @@ function onResize() {
             <div class="card">
               <div class="card-head"><h2>项目信息</h2></div>
               <div class="card-body">
-                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.5' }}</span></div>
+                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.10' }}</span></div>
                 <div class="kv"><span class="k">项目仓库</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter" target="_blank" rel="noopener">mdjbn/video-sorter</a></span></div>
                 <div class="kv"><span class="k">问题反馈</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter/issues" target="_blank" rel="noopener">GitHub Issues</a></span></div>
                 <div class="kv"><span class="k">开源许可</span><span class="v">MIT</span></div>
@@ -2141,7 +2148,7 @@ function onResize() {
         </div>
         <div class="form-row"><label>目的文件夹（留空则自动）</label>
           <div style="display:flex;gap:8px">
-            <input v-model="tagModal.dir" class="field" placeholder="/volume1/videos/整理/旅行" spellcheck="false" />
+            <input v-model="tagModal.dir" class="field" placeholder="/vol1/videos/整理/旅行" spellcheck="false" />
             <button class="btn ghost" title="选择文件夹" @click="chooseDir({ kind: 'tagModal' })">
               <Icon name="folder" :size="15" /><span class="dir-btn-lbl">选择</span>
             </button>
