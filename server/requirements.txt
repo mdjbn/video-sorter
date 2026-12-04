@@ -1,3 +1,17 @@
-fastapi>=0.115,<1.0
-uvicorn>=0.30,<1.0
-python-multipart>=0.0.9
+# 运行时依赖。
+#
+# 全部钉死版本：fpk 里的 app/vendor 是 pip 在现场解析出来的，放开上限会让
+# 「今天打的包」和「昨天打的包」跑在不同版本上。2026-12-04 就吃过这个亏——
+# 现场解析出 fastapi 0.165.1 + 老的 opentelemetry-api，装到 NAS 上每个请求都 500
+# （fastapi/telemetry/_asgi.py 里 _logs.get_logger(...) 参数个数对不上）。
+#
+# 这里的版本就是 server/.venv 里跑通全量测试的那一套，改之前先在本地跑一遍 pytest。
+fastapi==0.162.0
+uvicorn==0.54.0
+starlette==1.10.0
+pydantic==2.14.1
+pydantic-core==2.50.1
+opentelemetry-api==1.45.1
+anyio==4.15.1
+h11==0.16.0
+python-multipart==0.0.32
