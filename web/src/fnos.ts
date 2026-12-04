@@ -141,6 +141,8 @@ export async function pickDirFromHost(
         directory: true,
         title: opts.title || '选择文件夹',
         okText: opts.okText || '选择',
+        // 官方模板的侧边栏分组：我的文件 / 其他共享 / 收藏，少这一项时选择器左侧可能空着
+        sidebarGroup: ['myFiles', 'otherShare', 'favorites'],
       }),
       PICK_TIMEOUT_MS,
       () => TIMEOUT,
@@ -233,6 +235,8 @@ export function buildAppAuthUrl(state?: string, redirect?: string): string {
   u.searchParams.set('redirectUri', redirect || appAuthRedirectUri())
   u.searchParams.set('state', st)
   u.searchParams.set('directory', 'true')
+  // 与 SDK buildAppAuthUrl 一致：sidebarGroup 用逗号拼接
+  u.searchParams.set('sidebarGroup', 'myFiles,otherShare,favorites')
   return u.toString()
 }
 

@@ -200,6 +200,7 @@ function close() {
         </button>
         <input v-model="jump" class="field" spellcheck="false" placeholder="也可以直接输入路径" @keyup.enter="go" />
         <button class="btn ghost sm" @click="go">前往</button>
+        <button class="btn ghost sm" title="重新读取当前目录" @click="load(cur)">刷新</button>
       </div>
 
       <div class="dp-list">

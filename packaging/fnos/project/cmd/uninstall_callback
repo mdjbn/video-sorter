@@ -3,7 +3,8 @@
 set -u
 
 ACTION="${wizard_data_action:-keep}"
-VAR_DIR="${TRIM_PKGVAR:-/var/apps/com.videosorter.app/var}"
+CMD_DIR=$(cd "$(dirname "$0")" && pwd)
+VAR_DIR="${TRIM_PKGVAR:-$(cd "$CMD_DIR/.." && pwd)/var}"
 # data-share 声明的共享目录（上传的文件落在这里），多个的话取第一个
 SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
 LOG_FILE="${TRIM_TEMP_LOGFILE:-/dev/null}"

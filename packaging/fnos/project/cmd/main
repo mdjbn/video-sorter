@@ -2,8 +2,12 @@
 # VideoSorter fnOS 生命周期脚本：start / stop / status / restart
 set -u
 
-APP_DIR="${TRIM_APPDEST:-/var/apps/com.videosorter.app/target}"
-VAR_DIR="${TRIM_PKGVAR:-/var/apps/com.videosorter.app/var}"
+# 安装目录一律从 TRIM_* 取；脚本被手动执行时（没有这些变量）按自身位置推：
+# <app>/cmd/main → <app>/target 与 <app>/var，不再写死安装前缀。
+CMD_DIR=$(cd "$(dirname "$0")" && pwd)
+APP_PARENT=$(cd "$CMD_DIR/.." && pwd)
+APP_DIR="${TRIM_APPDEST:-$APP_PARENT/target}"
+VAR_DIR="${TRIM_PKGVAR:-$APP_PARENT/var}"
 # 端口优先级：安装/配置向导里填的 ui_port > 应用中心给的 TRIM_SERVICE_PORT > 默认 8610
 PORT="${ui_port:-${TRIM_SERVICE_PORT:-8610}}"
 case "$PORT" in
@@ -112,11 +116,12 @@ stop_process() {
     return 0
 }
 
+# 运行中退出 0，未运行退出 3（应用中心据此判断状态，别改成别的码）。
 status_process() {
     if is_running; then
-        return 0
+        exit 0
     fi
-    return 3
+    exit 3
 }
 
 case "${1:-}" in
