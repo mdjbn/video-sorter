@@ -10,6 +10,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
+from ..fsguard import PathDenied
+from ..fnos_acl import require_acl
 from ..media import can_direct_play, transcode_reason
 from ..state import get_state
 from .deps import require_user
@@ -50,6 +52,11 @@ def raw(video_id: int, request: Request, download: int = 0,
     path = Path(row["path"])
     if not path.exists():
         raise HTTPException(404, "文件不存在或已被移动")
+    try:
+        # 播放/下载 = 读：按当前飞牛用户的 ACL 再判一次
+        require_acl(request, path, "readable", "视频文件")
+    except PathDenied as e:
+        raise HTTPException(403, str(e)) from None
     size = path.stat().st_size
     ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     if ctype == "application/mp4":

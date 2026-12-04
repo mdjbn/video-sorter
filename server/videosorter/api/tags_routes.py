@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from ..db import now_iso
+from ..fnos_acl import require_acl
 from ..fsguard import PathDenied, check as check_fs
 from ..organizer import default_tag_dir, resolve_tag_dir
 from ..state import get_state
@@ -117,7 +118,8 @@ def tag_default_dir(name: str = "", user: dict[str, Any] = Depends(require_user)
 
 
 @router.post("")
-def create_tag(body: TagIn, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+def create_tag(body: TagIn, request: Request,
+               user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     st = get_state()
     name = body.name.strip()
     if not name:
@@ -126,6 +128,11 @@ def create_tag(body: TagIn, user: dict[str, Any] = Depends(require_user)) -> dic
         raise HTTPException(status_code=400, detail="已存在同名标签")
     # 目录必填且要合规（不在源目录里、不和别的标签目录重叠），见 check_tag_dir。
     dir_path = check_tag_dir(st, body.dir_path)
+    try:
+        # 整理要把文件搬进这个目录：按当前飞牛用户判「写」
+        require_acl(request, dir_path, "writable", "标签的目标文件夹")
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
     order = (st.db.query_one("SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM tags") or {"n": 1})["n"]
     tid = st.db.execute(
         "INSERT INTO tags (name, color, dir_path, sort_order, created_at) VALUES (?,?,?,?,?)",
@@ -164,7 +171,8 @@ def reorder_tags(body: TagOrderIn, user: dict[str, Any] = Depends(require_user))
 
 
 @router.put("/{tag_id}")
-def update_tag(tag_id: int, body: TagPatch, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+def update_tag(tag_id: int, body: TagPatch, request: Request,
+               user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     st = get_state()
     row = st.db.query_one("SELECT * FROM tags WHERE id=?", (tag_id,))
     if not row:
@@ -178,6 +186,10 @@ def update_tag(tag_id: int, body: TagPatch, user: dict[str, Any] = Depends(requi
             raise HTTPException(status_code=400, detail="已存在同名标签")
     if "dir_path" in patch:
         patch["dir_path"] = check_tag_dir(st, str(patch["dir_path"]), exclude_tag_id=tag_id)
+        try:
+            require_acl(request, patch["dir_path"], "writable", "标签的目标文件夹")
+        except PathDenied as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
     if not patch:
         return {"ok": True, "tag": _serialize(row, {}, st)}
     sets = ", ".join(f"{k}=?" for k in patch)

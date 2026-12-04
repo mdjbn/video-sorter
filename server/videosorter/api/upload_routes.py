@@ -6,9 +6,10 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 from ..db import now_iso
+from ..fnos_acl import require_acl
 from ..media import can_direct_play, make_thumb, probe
 from ..scanner import VIDEO_EXTS
 from ..state import get_state
@@ -123,7 +124,8 @@ def safe_dir(raw: str, st=None) -> Path | None:
 
 
 @router.post("")
-async def upload(file: UploadFile = File(...),
+async def upload(request: Request,
+                 file: UploadFile = File(...),
                  dir: str = Form(""),
                  tag_id: str = Form(""),
                  user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
@@ -145,6 +147,8 @@ async def upload(file: UploadFile = File(...),
     try:
         # 目录可能还不存在：先确认父目录在存储池内，再创建，最后复核真实位置
         target_dir = ensure_dir(str(target_dir), what="上传目录", st=st)
+        # 往上传目录写文件：按当前飞牛用户判「写」
+        require_acl(request, target_dir, "writable", "上传目录")
     except PathDenied as e:
         raise HTTPException(400, str(e)) from None
     if not os.access(target_dir, os.W_OK):

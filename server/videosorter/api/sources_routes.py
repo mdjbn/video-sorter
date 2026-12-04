@@ -6,10 +6,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from ..db import now_iso
+from ..fnos_acl import require_acl
 from ..fsguard import PathDenied, allowed_roots, check as check_fs, ensure_dir, list_roots
 from ..pathmatch import under_dir
 from ..state import get_state
@@ -147,7 +148,8 @@ def list_sources(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]
 
 
 @router.post("/sources")
-def add_source(body: SourceIn, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+def add_source(body: SourceIn, request: Request,
+               user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     st = get_state()
     raw = body.path.strip().strip('"')
     if not raw:
@@ -155,6 +157,11 @@ def add_source(body: SourceIn, user: dict[str, Any] = Depends(require_user)) -> 
     try:
         # 只允许存储池里的路径（上架审核要求：不能把 /etc、/tmp、系统根目录加成视频源）
         p = check_fs(raw, what="源文件夹", st=st)
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    try:
+        # 扫这个目录需要「读」权限：应用自己有权限不代表当前飞牛用户有
+        require_acl(request, p, "readable", "源文件夹")
     except PathDenied as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     path = str(p)
@@ -172,7 +179,7 @@ def add_source(body: SourceIn, user: dict[str, Any] = Depends(require_user)) -> 
 
 
 @router.put("/sources/{source_id}")
-def update_source(source_id: int, body: SourceIn,
+def update_source(source_id: int, body: SourceIn, request: Request,
                   user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     """修改源目录路径。内置上传目录改的是 upload_dir（后续上传落到新目录）。"""
     st = get_state()
@@ -184,6 +191,11 @@ def update_source(source_id: int, body: SourceIn,
         raise HTTPException(status_code=400, detail="请填写目录路径")
     try:
         p = ensure_dir(raw, what="源文件夹", st=st)
+    except PathDenied as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    try:
+        # 往这个目录写文件（上传/整理）需要「写」权限
+        require_acl(request, p, "writable", "源文件夹")
     except PathDenied as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     path = str(p)
@@ -250,7 +262,8 @@ def delete_source(source_id: int, user: dict[str, Any] = Depends(require_user)) 
 
 
 @router.get("/fs/list")
-def list_dirs(path: str = "", user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+def list_dirs(request: Request, path: str = "",
+              user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     """给网页端的目录选择器用：列出某个目录下的子目录。"""
     st = get_state()
     sep = "\\" if os.name == "nt" else "/"
@@ -262,6 +275,8 @@ def list_dirs(path: str = "", user: dict[str, Any] = Depends(require_user)) -> d
                 "dirs": [{"name": r["name"], "path": r["path"]} for r in roots][:500]}
     try:
         target = check_fs(path, what="目录", st=st)
+        # 列目录 = 读：按当前飞牛用户的 ACL 再判一次
+        require_acl(request, target, "readable", "目录")
     except PathDenied as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     # 上一级：存储池根目录本身就是顶层，再往上就是入口列表，所以这里给空字符串。

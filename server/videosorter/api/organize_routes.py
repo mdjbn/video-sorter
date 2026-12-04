@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import organizer
+from ..fnos_acl import denied_paths
+from ..fsguard import PathDenied
 from ..state import get_state
 from .deps import require_user
 
@@ -35,7 +37,8 @@ def preview(body: PlanIn, user: dict[str, Any] = Depends(require_user)) -> dict[
 
 
 @router.post("/execute")
-def execute(body: PlanIn, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+def execute(body: PlanIn, request: Request,
+            user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     st = get_state()
     if body.tag_ids is not None and len(body.tag_ids) == 0:
         raise HTTPException(400, "没有选中任何标签")
@@ -50,10 +53,32 @@ def execute(body: PlanIn, user: dict[str, Any] = Depends(require_user)) -> dict[
     skipped_reasons = organizer.skip_summary(res["dropped"])
     skipped_ids = {d["video_id"] for d in res["dropped"]}
     items = res["items"]
+
+    # 再按「当前飞牛用户」的 ACL 判一次：应用自己有写权限，不代表这个用户能往里写。
+    # 被挡下的目录按不可写处理，和上面的服务用户预检走同一条汇报路径。
+    try:
+        acl_denied = denied_paths(request, sorted({i["dir"] for i in items}), "writable",
+                                  "目标文件夹")
+    except PathDenied as e:
+        raise HTTPException(400, str(e)) from None
+    if acl_denied:
+        keep = []
+        for it in items:
+            reason = acl_denied.get(it["dir"])
+            if reason:
+                res["dropped"].append({**it, "reason": reason})
+            else:
+                keep.append(it)
+        unwritable = unwritable + [
+            {"path": p, "kind": "tag", "reason": r} for p, r in acl_denied.items()]
+        skipped_reasons = organizer.skip_summary(res["dropped"])
+        skipped_ids = {d["video_id"] for d in res["dropped"]}
+        items = keep
+
     if not items:
         first = res["paths"][0] if res["paths"] else (unwritable[0]["path"] if unwritable else "")
         raise HTTPException(
-            400, f"目标目录不可写：{first}（服务用户没有写权限，请调整目录权限后重试）")
+            400, f"目标目录不可写：{first}（当前用户没有写权限，请调整目录权限后重试）")
 
     tid = st.tasks.spawn("organize", lambda t: organizer.execute_plan(
         st.db, st.cfg, st.tasks, t, None, None, items, unwritable),

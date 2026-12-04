@@ -1280,6 +1280,7 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  { v: '1.4.14', text: '文件接口按飞牛用户 UID 复核 ACL——列目录、加源文件夹、播放/下载要「读」，写上传目录、改源目录、整理到标签目录要「写」；权限由飞牛网关注入的用户身份判定，不再只看应用自身鉴权。直连 IP+端口的老用法不受影响。' },
   { v: '1.4.13', text: '按飞牛应用开发规范做的打包与交互加固——桌面图标按规范出 64×64（原来 256×256 在大图标列表里会被拉伸）；生命周期脚本不再写死安装路径，改成从 TRIM_* 环境变量或脚本自身位置推导（手动执行也不会再报 unbound variable），status 明确用 0/3 退出码；文件选择器带上「我的文件 / 其他共享 / 收藏」侧边栏分组，目录浏览新增「刷新」按钮。' },
   { v: '1.4.12', text: '网页里也能用飞牛文件选择器了——直接用浏览器打开应用时，点「选择文件夹」会弹出飞牛系统的授权页，选完自动回到原处（不再整页跳走、丢掉正在填的内容）；被授权的文件夹之后在应用里就能正常浏览、扫描、整理。飞牛只授权你选中的那一个文件夹，所以内置目录浏览到这一层就停住并说明原因，想往上浏览请重新选它的上一级。' },
   { v: '1.4.11', text: '目录选择器接上飞牛自带的文件选择器：在飞牛桌面里点「选择文件夹」会弹出系统的文件选择器，选中的文件夹会由飞牛授权给本应用，之后就能正常浏览、扫描、整理你自己的文件夹（此前应用没有权限读 /vol1 下的用户目录，点开任何存储空间都提示「没有读取权限」）；内置目录浏览里也加了同一个入口，并说明为什么要用它；修掉首次使用引导里序号没有在圆圈正中间的问题。' },
@@ -2100,7 +2101,7 @@ function onResize() {
             <div class="card">
               <div class="card-head"><h2>项目信息</h2></div>
               <div class="card-body">
-                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.13' }}</span></div>
+                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.14' }}</span></div>
                 <div class="kv"><span class="k">项目仓库</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter" target="_blank" rel="noopener">mdjbn/video-sorter</a></span></div>
                 <div class="kv"><span class="k">问题反馈</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter/issues" target="_blank" rel="noopener">GitHub Issues</a></span></div>
                 <div class="kv"><span class="k">开源许可</span><span class="v">MIT</span></div>
