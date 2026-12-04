@@ -98,6 +98,20 @@ CREATE TABLE IF NOT EXISTS organize_logs (
 
 CREATE INDEX IF NOT EXISTS idx_logs_batch ON organize_logs(batch_id);
 
+-- 完整备份恢复时的「待对号入座」清单：备份里带的标签归属/播放进度/加入时间先存在这里，
+-- 等扫描把视频真正扫回 videos 表之后再按 path 贴上去。不直接往 videos 插空行，
+-- 免得目录里已经不存在的老文件在视频库变成幽灵条目（见 backup.py 的 apply_pending）。
+CREATE TABLE IF NOT EXISTS restore_pending (
+  path       TEXT PRIMARY KEY,
+  tag_name   TEXT NOT NULL DEFAULT '',
+  position   REAL NOT NULL DEFAULT 0,
+  duration   REAL NOT NULL DEFAULT 0,
+  watched_at TEXT NOT NULL DEFAULT '',
+  added_at   TEXT NOT NULL DEFAULT '',
+  filename   TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS play_history (
   video_id   INTEGER PRIMARY KEY,
   position   REAL NOT NULL DEFAULT 0,

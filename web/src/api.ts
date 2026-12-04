@@ -259,7 +259,21 @@ export type ImportResult = {
     sources_skipped: number
     tags_added: number
     tags_updated: number
+    tag_conflicts?: number
   }
+  /** 是不是完整备份（带视频库与整理历史） */
+  full?: boolean
+  /** 同名不同路径、本机又在用的标签：不动它，等用户改名 */
+  tag_conflicts?: { name: string; local: string; backup: string; reason: string }[]
+  /** 同名标签本机还没用过：目标文件夹采用了备份里的 */
+  tag_adopted?: { name: string; from: string; to: string }[]
+  restored?: {
+    pending?: { pending: number }
+    history?: { batches: number; logs: number }
+    applied_now?: { matched: number; tagged: number; progress: number; added_at: number; unmatched: number }
+  }
+  /** 恢复后自动排队的那次全局扫描 */
+  scan?: { task_id: string; queued: boolean; position: number | null; merged: boolean } | null
   settings: Record<string, any>
   restart_required: boolean
 }
@@ -345,8 +359,9 @@ export const api = {
   // 设置/信息
   settings: () => get<{ settings: Record<string, any>; defaults: Record<string, any> }>('/settings'),
   saveSettings: (patchBody: Record<string, any>) => put<{ ok: boolean; settings: Record<string, any> }>('/settings', patchBody),
-  /** 备份设置：返回下载地址（带 cookie 直接下载 JSON 文件） */
-  exportSettingsUrl: () => withBase('/api/settings/export'),
+  /** 备份：返回下载地址（带 cookie 直接下载 JSON 文件）。full=true 时连视频库与整理历史一起导出 */
+  exportSettingsUrl: (full = false) =>
+    withBase(full ? '/api/settings/export?full=1' : '/api/settings/export'),
   /** 导入设置：把备份的 JSON 套回来 */
   importSettings: (payload: any) => post<ImportResult>('/settings/import', payload),
   info: () => get<Info>('/info'),

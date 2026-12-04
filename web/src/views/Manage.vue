@@ -268,17 +268,24 @@ async function saveSettingsAll() {
     setSaving.value = false
   }
 }
-function backupSettings() {
+function downloadBackup(full: boolean) {
   // 同源下载，登录 cookie 会一起带上
   const a = document.createElement('a')
-  a.href = api.exportSettingsUrl()
+  a.href = api.exportSettingsUrl(full)
   a.download = ''
   document.body.appendChild(a)
   a.click()
   a.remove()
-  toast('已导出设置文件')
+  toast(full ? '已导出完整备份（含视频库与整理历史）' : '已导出配置文件（不含视频库）')
+}
+function backupSettings() {
+  downloadBackup(true)
+}
+function backupSettingsOnly() {
+  downloadBackup(false)
 }
 /* 恢复备份后的目录授权引导（飞牛的 ACL 不在备份里，卸载重装后要重新申请） */
+const importIssues = ref<{ name: string; local: string; backup: string; reason: string }[]>([])
 const grantOpen = ref(false)
 const grantItems = ref<AccessItem[]>([])
 const NEEDS_AUTH = new Set(['denied', 'readonly', 'blocked'])
@@ -306,21 +313,28 @@ async function onImportFile(e: Event) {
     }
     const r = await api.importSettings(payload)
     const a = r.applied
+    const restored = r.restored || {}
+    const pending = restored.pending?.pending || 0
+    const hist = restored.history || { batches: 0, logs: 0 }
     const parts = [
       a.settings.length ? `设置 ${a.settings.length} 项` : '',
       a.sources_added ? `新增源目录 ${a.sources_added} 个` : '',
       a.sources_skipped ? `已存在源目录 ${a.sources_skipped} 个` : '',
       a.tags_added ? `新增标签 ${a.tags_added} 个` : '',
       a.tags_updated ? `更新标签 ${a.tags_updated} 个` : '',
+      pending ? `视频记录 ${pending} 条` : '',
+      hist.batches ? `整理历史 ${hist.batches} 批` : '',
     ].filter(Boolean)
+    importIssues.value = r.tag_conflicts || []
     const access = r.access || []
     const blocked = access.filter((i) => NEEDS_AUTH.has(i.status))
+    const scanNote = r.scan ? '，已开始扫描（扫完自动把标签和进度贴回视频）' : ''
     if (blocked.length) {
       grantItems.value = access
       grantOpen.value = true
-      toast(`导入完成，但有 ${blocked.length} 个目录需要授权`)
+      toast(`导入完成，但有 ${blocked.length} 个目录需要授权${scanNote}`)
     } else {
-      toast(parts.length ? `导入完成：${parts.join('、')}` : '导入完成，没有需要变更的内容')
+      toast(parts.length ? `导入完成：${parts.join('、')}${scanNote}` : '导入完成，没有需要变更的内容')
     }
     setRestart.value = !!r.restart_required
     const importedTheme = r.settings?.theme
@@ -1298,6 +1312,7 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  { v: '1.4.17', text: '新增「完整备份」：除了设置、源文件夹和标签，还把视频库（每个视频的标签、播放进度、加入时间）和整理历史一起导出；恢复完自动扫一次全库，把标签和进度贴回扫到的视频上——只补空的，不会盖掉你后来改过的标签；同名标签指向不同目录时，本机已经在用的会提示你先改名，没用过的直接采用备份里的目录。原「备份」按钮在旁边保留为「仅导出配置」。' },
   {
     v: '1.4.16',
     text: '恢复设置备份后会自动检查目录权限：飞牛的文件授权按应用授予、不在备份里（卸载重装会被回收），导入完直接列出没有权限的目录，点一下就能向飞牛申请授权（桌面里是系统授权面板，浏览器里是飞牛授权确认页），授权完自动复查。',
@@ -2029,14 +2044,18 @@ function onResize() {
                 <div class="card-head">
                   <h2>备份与恢复</h2>
                   <div class="spacer" />
-                  <button class="btn ghost sm" @click="backupSettings"><Icon name="download" :size="14" />备份</button>
+                  <button class="btn sm" @click="backupSettings"><Icon name="download" :size="14" />完整备份</button>
                   <button class="btn ghost sm" :disabled="importing" @click="pickImportFile">
                     <Icon name="upload" :size="14" />{{ importing ? '导入中…' : '导入' }}
                   </button>
                   <input ref="importInput" type="file" accept=".json,application/json" hidden @change="onImportFile" />
                 </div>
                 <div class="card-body">
-                  <div class="set-note">备份把「设置 + 源文件夹 + 标签（含目标文件夹）」导出成一个 JSON。换机器或重装后导入即可还原。导入只补不删：已存在的源文件夹会跳过，同名标签更新颜色和目录。</div>
+                  <div class="set-note">完整备份 = 设置 + 源文件夹 + 标签 + 视频库（每个视频的标签、播放进度、加入时间）+ 整理历史。恢复完会自动扫一次全库，把标签和进度贴回视频上；只补空的，不会盖掉你已经改过的标签。只想搬配置可以<a href="#" @click.prevent="backupSettingsOnly">仅导出配置</a>。</div>
+                  <div v-if="importIssues.length" class="set-warn">
+                    <strong>{{ importIssues.length }} 个标签名重复，没有导入：</strong>
+                    <div v-for="it in importIssues" :key="it.name">「{{ it.name }}」：备份指向 {{ it.backup }}，本机指向 {{ it.local }} —— 改掉其中一个名字再导一次。</div>
+                  </div>
                 </div>
               </div>
           </div>

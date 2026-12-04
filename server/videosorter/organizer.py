@@ -434,6 +434,9 @@ def undo_batch(db: Database, batch_id: str) -> dict[str, Any]:
         raise OrganizeError("找不到这条整理记录")
     if batch["undone"]:
         raise OrganizeError("这批已经撤销过了")
+    # 从备份恢复回来的历史：路径属于导出时那台机器，真按它搬文件只会把本机文件搬乱
+    if "恢复自备份" in str(batch["note"] or ""):
+        raise OrganizeError("这批记录是从备份恢复的，没有可撤销的文件动作")
     logs = db.query("SELECT * FROM organize_logs WHERE batch_id=? ORDER BY id DESC", (batch_id,))
     restored, failed = 0, []
     for log in logs:

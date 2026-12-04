@@ -9,9 +9,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
+from .. import backup
 from ..config import DEFAULTS
 from ..db import now_iso
 from ..fsguard import PathDenied, check as check_fs, probe_access
+from ..paths import norm_path
 from ..state import get_state
 from .deps import require_user
 
@@ -120,6 +122,7 @@ def info(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 EXPORT_FORMAT = "videosorter-settings"
+# 1 = 只有设置/源/标签（老格式，仍能导入）；2 = 完整备份，额外带视频库、播放进度、整理历史
 EXPORT_VERSION = 1
 
 # 导出哪些配置项；端口/监听地址属于「这台机器怎么跑」，只放进 server 段做参考，导入时不套用
@@ -152,6 +155,9 @@ class ImportIn(BaseModel):
     settings: dict[str, Any] | None = None
     sources: list[SourceEntry] | None = None
     tags: list[TagEntry] | None = None
+    # 完整备份才有的两段：视频库（含标签归属与播放进度）与整理历史
+    videos: list[dict[str, Any]] | None = None
+    history: dict[str, Any] | None = None
 
 
 def _coerce_setting(key: str, value: Any) -> Any:
@@ -172,8 +178,12 @@ def _coerce_setting(key: str, value: Any) -> Any:
 
 
 @router.get("/settings/export")
-def export_settings(user: dict[str, Any] = Depends(require_user)) -> Response:
-    """把设置 / 源目录 / 标签导出成一个 JSON 文件（浏览器直接下载）。"""
+def export_settings(full: bool = False, user: dict[str, Any] = Depends(require_user)) -> Response:
+    """导出备份 JSON（浏览器直接下载）。
+
+    `full=0`（默认）：设置 / 源目录 / 标签，换机器搬配置用。
+    `full=1`：再加视频库（标签归属、播放进度、加入时间）与整理历史，即「完整备份」。
+    """
     st = get_state()
     sources = [
         {"path": r["path"], "kind": r["kind"] or "", "enabled": int(r["enabled"] or 0)}
@@ -188,10 +198,13 @@ def export_settings(user: dict[str, Any] = Depends(require_user)) -> Response:
         }
         for r in st.db.query("SELECT name, color, dir_path, sort_order FROM tags ORDER BY sort_order, id")
     ]
+    full = bool(full)
+    videos = backup.export_videos(st.db) if full else []
+    history = backup.export_history(st.db) if full else {"batches": [], "logs": []}
     payload = {
         "app": "videosorter",
         "format": EXPORT_FORMAT,
-        "format_version": EXPORT_VERSION,
+        "format_version": backup.FULL_VERSION if full else EXPORT_VERSION,
         "app_version": st.cfg.version,
         "exported_at": now_iso(),
         "settings": {k: st.cfg.get(k) for k in EXPORT_SETTINGS},
@@ -203,13 +216,24 @@ def export_settings(user: dict[str, Any] = Depends(require_user)) -> Response:
         },
         "sources": sources,
         "tags": tags,
+        "kind": "full" if full else "settings",
     }
+    if full:
+        payload["videos"] = videos
+        payload["history"] = history
+        payload["counts"] = {
+            "videos": len(videos),
+            "sources": len(sources),
+            "tags": len(tags),
+            "batches": len(history["batches"]),
+        }
     body = json.dumps(payload, ensure_ascii=False, indent=2)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = f"videosorter-backup-{stamp}.json" if full else f"videosorter-settings-{stamp}.json"
     return Response(
         content=body,
         media_type="application/json; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="videosorter-settings-{stamp}.json"'},
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
 
 
@@ -223,8 +247,10 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
         fmt_version = int(body.format_version or 0)
     except (TypeError, ValueError):
         fmt_version = 0
-    if fmt_version > EXPORT_VERSION:
+    if fmt_version > backup.FULL_VERSION:
         raise HTTPException(status_code=400, detail="备份文件的版本比当前程序新，请先升级服务端")
+    # 完整备份：format_version>=2，或文件里带了 videos 段（老程序读到也不报错，只是忽略）
+    full = fmt_version >= backup.FULL_VERSION or bool(body.videos)
 
     patch: dict[str, Any] = {}
     for key, value in (body.settings or {}).items():
@@ -278,6 +304,9 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
 
     added_tags = 0
     updated_tags = 0
+    tag_conflicts: list[dict[str, str]] = []
+    tag_adopted: list[dict[str, str]] = []
+    conflicted: set[str] = set()
     for entry in body.tags or []:
         name = (entry.name or "").strip()
         if not name:
@@ -290,12 +319,28 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
             except PathDenied as e:
                 rejected.append({"kind": "tag", "path": dir_path, "reason": str(e)})
                 continue
-        row = st.db.query_one("SELECT * FROM tags WHERE name=?", (name,))
+        row = st.db.query_one(
+            "SELECT t.*, (SELECT COUNT(*) FROM videos v WHERE v.tag_id=t.id) AS files "
+            "FROM tags t WHERE name=?", (name,))
         if row:
+            old_dir = str(row["dir_path"] or "")
+            same = bool(dir_path) and old_dir and norm_path(old_dir) == norm_path(dir_path)
+            if old_dir and dir_path and not same and int(row["files"] or 0) > 0:
+                # 同名不同路径、且本机这个标签已经在用：不动它，让用户自己决定改哪个名字。
+                # 直接改 dir_path 会把已经整理好的视频「搬走」，是最危险的一种覆盖。
+                tag_conflicts.append({
+                    "name": name, "local": old_dir, "backup": dir_path,
+                    "reason": f"标签名重复：备份里的「{name}」指向 {dir_path}，本机已有同名标签指向 {old_dir}，请先改其中一个的名字再导入",
+                })
+                conflicted.add(name)
+                continue
             st.db.execute(
                 "UPDATE tags SET color=?, dir_path=? WHERE id=?",
-                (color, dir_path, row["id"]),
+                (color, dir_path or old_dir, row["id"]),
             )
+            if dir_path and old_dir and not same:
+                # 本机这个标签还没被任何视频用过：采用备份里的目标文件夹更合理（不算冲突）
+                tag_adopted.append({"name": name, "from": old_dir, "to": dir_path})
             updated_tags += 1
             continue
         try:
@@ -315,6 +360,16 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
             ensure_upload_source(st)
         except Exception as e:  # noqa: BLE001
             print(f"[warn] 上传目录同步失败：{e}")
+
+    # ---- 完整备份：把视频库的「记忆」（标签归属、播放进度、加入时间）与整理历史也补回来 ----
+    restored: dict[str, Any] = {}
+    scan_info: dict[str, Any] | None = None
+    if full:
+        restored["pending"] = backup.merge_videos(st, body.videos, skip_tags=conflicted)
+        restored["history"] = backup.merge_history(st, body.history)
+        # 先把库里已经有的视频贴好（用户立刻能看到标签和进度），再排队扫描
+        restored["applied_now"] = backup.apply_pending(st.db)
+        scan_info = backup.start_restore_scan(st)
 
     # 恢复备份只把路径写回数据库，飞牛的文件授权（按应用授予的 ACL）不在备份里，
     # 卸载重装后这些目录对本应用就是「没有权限」。所以这里顺手探测一遍，把逐目录的
@@ -346,7 +401,13 @@ def import_settings(body: ImportIn, user: dict[str, Any] = Depends(require_user)
             "sources_skipped": skipped_sources,
             "tags_added": added_tags,
             "tags_updated": updated_tags,
+            "tag_conflicts": len(tag_conflicts),
         },
+        "full": full,
+        "tag_conflicts": tag_conflicts,
+        "tag_adopted": tag_adopted,
+        "restored": restored,
+        "scan": scan_info,
         "settings": st.cfg.values,
         "restart_required": restart_required,
     }
