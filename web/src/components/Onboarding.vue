@@ -21,7 +21,7 @@ const steps = [
           <span class="ob-n">{{ i + 1 }}</span>
           <div>
             <b>{{ s.t }}</b>
-            <span>{{ s.d }}</span>
+            <span class="ob-d">{{ s.d }}</span>
           </div>
         </li>
       </ol>
@@ -63,6 +63,8 @@ const steps = [
   color: #fff;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   display: grid;
   place-items: center;
   margin-top: 1px;
@@ -72,7 +74,8 @@ const steps = [
   font-size: 13px;
   color: var(--text, #e8edf6);
 }
-.ob-list span {
+/* 只作用于说明文字：不能用 .ob-list span，那会把 .ob-n 圆标也一起改掉（数字会跑到左上角） */
+.ob-d {
   display: block;
   margin-top: 2px;
   font-size: 12.5px;

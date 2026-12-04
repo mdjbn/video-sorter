@@ -1280,6 +1280,7 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  { v: '1.4.11', text: '目录选择器接上飞牛自带的文件选择器：在飞牛桌面里点「选择文件夹」会弹出系统的文件选择器，选中的文件夹会由飞牛授权给本应用，之后就能正常浏览、扫描、整理你自己的文件夹（此前应用没有权限读 /vol1 下的用户目录，点开任何存储空间都提示「没有读取权限」）；内置目录浏览里也加了同一个入口，并说明为什么要用它；修掉首次使用引导里序号没有在圆圈正中间的问题。' },
   { v: '1.4.10', text: '开箱更干净：新装不再预置「旅行 / 美食 / 运动 / 学习 / 待整理」这五个标签，标签由你自己建；目录选择器里只列真正的存储空间（不再混进 /vol01、/vol02 这类系统盘上的空目录），应用自己的数据目录和标签目录也不再摆出来；进到存储空间里之后「上一级」能点，一路可以回到最外层；第一次打开应用会弹一次使用流程（设置页右上角「使用流程」可以再看）。' },
   { v: '1.4.9', text: '修掉内置目录浏览器被弹窗盖住（比如「新建标签」里点选择，选择器出现在弹窗后面，点不到）；目录输入框的示例路径改成 fnOS 的 /vol1；播放页「默认整理路径」不再显示编造的绝对路径。' },
   { v: '1.4.8', text: '恢复飞牛系统的文件选择器：1.4.5 把应用改成普通 iframe（安装包 manifest 的 micro_app 关了），飞牛桌面就不给 iframe 注入宿主桥接，「选择文件夹」因此点了没反应；现在重新按微应用挂载，系统选择器恢复可用，取不到桥接时仍自动回退到内置目录浏览。' },
@@ -2097,7 +2098,7 @@ function onResize() {
             <div class="card">
               <div class="card-head"><h2>项目信息</h2></div>
               <div class="card-body">
-                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.10' }}</span></div>
+                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.11' }}</span></div>
                 <div class="kv"><span class="k">项目仓库</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter" target="_blank" rel="noopener">mdjbn/video-sorter</a></span></div>
                 <div class="kv"><span class="k">问题反馈</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter/issues" target="_blank" rel="noopener">GitHub Issues</a></span></div>
                 <div class="kv"><span class="k">开源许可</span><span class="v">MIT</span></div>

@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { api, type DirEntry } from '../api'
+import { hostPickerReady, pickDirFromHost } from '../fnos'
 
 const props = defineProps<{ open: boolean; start?: string; title?: string }>()
 const emit = defineEmits<{
@@ -19,6 +20,9 @@ const denied = ref(false)
 // 停在入口列表时不能再往上（path 为空）；进到任意一层都能回上一级，
 // 存储池根目录的上一级就是入口列表（parent 为空字符串），所以这里不能只看 parent。
 const canUp = ref(false)
+// 飞牛宿主里才有系统文件选择器；它有「选择并授权」的能力，是访问用户自己文件夹的唯一正路
+const hostOk = ref(false)
+const hostBusy = ref(false)
 
 async function load(path?: string) {
   loading.value = true
@@ -57,8 +61,30 @@ watch(
   (v) => {
     if (!v) return
     openAt(props.start)
+    void hostPickerReady().then((ok) => {
+      hostOk.value = ok
+    })
   },
 )
+
+/** 用飞牛自带的文件选择器选目录：系统会把选中的目录授权给本应用。 */
+async function hostPick() {
+  hostBusy.value = true
+  err.value = ''
+  try {
+    const picked = await pickDirFromHost({ title: props.title || '选择文件夹' })
+    if (picked === undefined) {
+      hostOk.value = false
+      err.value = '飞牛文件选择器不可用，请用下面的内置浏览'
+      return
+    }
+    if (!picked) return
+    emit('pick', picked)
+    emit('update:open', false)
+  } finally {
+    hostBusy.value = false
+  }
+}
 
 function enter(path: string) {
   load(path)
@@ -88,6 +114,15 @@ function close() {
       <h3>{{ title || '选择文件夹' }}</h3>
       <p>点文件夹进到下一级，最后点「选择这个文件夹」。</p>
 
+      <div v-if="hostOk" class="dp-host">
+        <button class="btn ghost sm" :disabled="hostBusy" @click="hostPick">
+          <Icon name="folder" :size="14" />{{ hostBusy ? '正在打开…' : '用飞牛文件选择器选择（自动授权）' }}
+        </button>
+        <div class="dp-host-tip">
+          选自己的文件夹请用这个：飞牛会把该文件夹的访问权限授予本应用，选完就能在这里进去浏览。
+        </div>
+      </div>
+
       <div class="dp-bar">
         <button class="btn ghost sm" :disabled="!canUp" title="上一级" @click="up">
           <Icon name="chevron-left" :size="14" />上一级
@@ -104,7 +139,10 @@ function close() {
         </button>
         <div v-if="loading" class="dp-hint">读取中…</div>
         <div v-else-if="err" class="dp-hint err">{{ err }}</div>
-        <div v-else-if="denied" class="dp-hint">这个文件夹当前没有读取权限（可以点「上一级」返回）</div>
+        <div v-else-if="denied" class="dp-hint">
+          这个文件夹当前没有读取权限（可以点「上一级」返回）。<br />
+          要访问自己的文件夹，请用上面的「用飞牛文件选择器选择」，选完系统会给应用授权。
+        </div>
         <div v-else-if="!dirs.length" class="dp-hint">这个文件夹下没有子文件夹</div>
       </div>
 
@@ -128,6 +166,19 @@ function close() {
 }
 .dirp {
   max-width: 560px;
+}
+.dp-host {
+  margin: 8px 0 2px;
+}
+.dp-host .btn {
+  width: 100%;
+  justify-content: center;
+}
+.dp-host-tip {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted-2, #8d98a8);
 }
 .dp-bar {
   display: flex;

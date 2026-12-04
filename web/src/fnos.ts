@@ -24,8 +24,13 @@ type TrimAppLike = {
 let sdkPromise: Promise<TrimAppLike | null> | null = null
 /** 握手失败一次就不再试：避免每次点「选择文件夹」都白等一个超时。 */
 let hostUnavailable = false
-/** 宿主桥接握手最多等这么久。第三方应用的 iframe 里没有桥接，等下去就是永远。 */
-const HANDSHAKE_TIMEOUT_MS = 1200
+/**
+ * 宿主桥接握手最多等这么久。
+ * SDK 内部先试原生通道（自带 1500ms 超时），失败后再试扩展宿主（最长 5s），
+ * 最后才落到与父窗口的 penpal 握手 —— 所以这里必须留够 8s，
+ * 早期写的 1200ms 会在原生探测还没超时就放弃，飞牛桌面里就永远拿不到选择器。
+ */
+const HANDSHAKE_TIMEOUT_MS = 8000
 /** 系统目录选择器本身最多等这么久（用户在里面翻目录可以很慢，给足时间）。 */
 const PICK_TIMEOUT_MS = 30000
 
@@ -84,7 +89,20 @@ export function warmupHostPicker(): void {
 }
 
 /**
+ * 宿主选择器是否可用（用于在界面上决定要不要显示「用飞牛文件选择器」按钮）。
+ * 已经在 warmup 里探过的会立刻返回。
+ */
+export async function hostPickerReady(): Promise<boolean> {
+  return (await loadSdk()) !== null
+}
+
+/**
  * 调起 fnOS 宿主的目录选择器。
+ *
+ * 这个选择器是「选择并授权」：用户在飞牛的文件选择器里选定目录后，
+ * 系统会把该目录的访问权限授予本应用（api-scope `trim.file.userAccess`），
+ * 应用才读得到用户自己的文件夹（/vol1 根目录是 root 0000、用户目录是 0700，
+ * 不授权的话应用连列目录都做不到）。
  * - 返回字符串：用户选好的绝对路径
  * - 返回 null：用户取消了
  * - 返回 undefined：当前环境没有宿主选择器（调用方应回退到内置目录浏览）
