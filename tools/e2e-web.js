@@ -4,6 +4,7 @@ const SHOTS = process.env.VS_SHOTS || '/tmp';
 fs.mkdirSync(SHOTS, { recursive: true });
 const B = process.env.VS_BASE || 'http://127.0.0.1:18931';
 const SRC = process.env.VS_SRC || '/tmp/vs-demo/src';
+const OUT = process.env.VS_OUT || '/tmp/vs-e2e-out'; // 标签的目标文件夹，必须在源目录外面
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const R = [];
 const ok = (n, c, extra = '') => { R.push([c, n, extra]); console.log((c ? 'PASS ' : 'FAIL ') + n + (extra ? ' :: ' + extra : '')); };
@@ -34,10 +35,36 @@ const api = async (p, path, opt = {}) => p.evaluate(async (path, opt) => {
     await p.click('#btnSetPassword');
     await sleep(2200);
   }
+  // 首次进站会弹「怎么用」引导（.ob-mask 盖住整页），真实用户会点「知道了」；
+  // 不关掉这个遮罩，后面所有点击都落在遮罩上，测试会一路误报。
+  const obBtn = await p.evaluate(() => {
+    const b = document.querySelector('.ob-mask .modal-actions button');
+    if (!b) return null;
+    b.click();
+    return b.textContent.trim();
+  });
+  await sleep(400);
+  ok('首次引导可关闭', (await p.$('.ob-mask')) === null, 'btn=' + obBtn);
   ok('登录后进入播放页', (await p.$('.stage')) !== null);
 
-  // 准备数据：添加源 + 扫描
+  // 准备数据：添加源 + 建 5 个标签 + 扫描
+  // 1.4.10 起新装不再预置「旅行/美食/运动/学习/待整理」，这里显式建出来，
+  // 后面的「标签点一下能打上」「标签管理 5 行」「每个标签都有目标文件夹」才成立。
   await api(p, '/sources', { method: 'POST', body: JSON.stringify({ path: SRC }) });
+  const TAG_NAMES = ['旅行', '美食', '运动', '学习', '待整理'];
+  const TAG_COLORS = ['#f4a259', '#ef5b7b', '#4cc9f0', '#9b8cff', '#8d98a8'];
+  // 标签目录必须放在源目录外面：后端 tags_routes 的 _resolve_dir 会拒绝「标签目录落在源文件夹里」，
+  // 否则这里五个标签全部 400，后面「标签管理 5 行 / 打标签 / 整理」会连环失败。
+  const tagDirs = [];
+  for (let i = 0; i < TAG_NAMES.length; i++) {
+    const dir = OUT + '/' + TAG_NAMES[i];
+    tagDirs.push(dir);
+    const r = await api(p, '/tags', {
+      method: 'POST',
+      body: JSON.stringify({ name: TAG_NAMES[i], color: TAG_COLORS[i], dir_path: dir }),
+    });
+    if (r.status !== 200) ok('建标签 ' + TAG_NAMES[i] + ' 失败', false, JSON.stringify(r.body));
+  }
   const scan = await api(p, '/scan', { method: 'POST', body: JSON.stringify({}) });
   for (let i = 0; i < 40; i++) {
     const t = await api(p, '/tasks/' + scan.body.task_id);
@@ -52,8 +79,19 @@ const api = async (p, path, opt = {}) => p.evaluate(async (path, opt) => {
   // 播放第二个视频
   const items = await p.$$('.pl-item');
   await items[1].click();
-  await sleep(2200);
-  const vt = await p.evaluate(() => { const v = document.querySelector('video'); return v ? { t: +v.currentTime.toFixed(2), d: v.duration, paused: v.paused } : null; });
+  await sleep(1500);
+  const probeVideo = () => p.evaluate(() => {
+    const v = document.querySelector('video');
+    return v ? { t: +v.currentTime.toFixed(2), d: v.duration, paused: v.paused } : null;
+  });
+  let vt = await probeVideo();
+  // 无头 Chrome 有时把自动播放的 play() 拒掉（NotAllowedError），真实用户点一下视频才播；
+  // 这里补一次点击，测的仍然是「切视频 → 能播起来」这件事。
+  if (vt && vt.paused) {
+    await p.click('.stage video').catch(() => {});
+    await sleep(1600);
+    vt = await probeVideo();
+  }
   ok('切换视频并开始播放', !!vt && vt.t > 0.2 && !vt.paused, JSON.stringify(vt));
 
   // 打标签（点第二个标签，避开新建按钮）
@@ -90,8 +128,13 @@ const api = async (p, path, opt = {}) => p.evaluate(async (path, opt) => {
   await sleep(5000);
   const organized = await api(p, '/videos?status=organized');
   ok('整理执行成功', organized.body.total >= 1, `organized=${organized.body.total} btns=${clicks}`);
-  const dirs = fs.readdirSync(SRC, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-  ok('文件已移动到标签文件夹', dirs.length >= 1, dirs.join(','));
+  // 标签目录在 OUT 下（源目录外面），这里检查真的有一个文件搬进了对应标签的文件夹
+  const movedFiles = fs.existsSync(OUT)
+    ? fs.readdirSync(OUT, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .flatMap((d) => fs.readdirSync(OUT + '/' + d.name).map((f) => d.name + '/' + f))
+    : [];
+  ok('文件已移动到标签文件夹', movedFiles.length >= 1, movedFiles.join(','));
 
   // 管理页
   await p.evaluate(() => document.querySelector('#btnManage')?.click());

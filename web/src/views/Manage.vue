@@ -1312,7 +1312,7 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
-  { v: '1.4.17', text: '新增「完整备份」：除了设置、源文件夹和标签，还把视频库（每个视频的标签、播放进度、加入时间）和整理历史一起导出；恢复完自动扫一次全库，把标签和进度贴回扫到的视频上——只补空的，不会盖掉你后来改过的标签；同名标签指向不同目录时，本机已经在用的会提示你先改名，没用过的直接采用备份里的目录。原「备份」按钮在旁边保留为「仅导出配置」。' },
+  { v: '1.5.0', text: '备份升级为「完整备份」——除了设置、源文件夹和标签，还把视频库（每个视频的标签、播放进度、加入时间）和整理历史一起导出；恢复完自动扫一次全库，把标签和进度贴回扫到的视频上——只补空的，不会盖掉你后来改过的标签；同名标签指向不同目录时，本机已经在用的会提示你先改名，没用过的直接采用备份里的目录；恢复来的整理记录不能撤销。只想要配置的还有「仅导出配置」。' },
   {
     v: '1.4.16',
     text: '恢复设置备份后会自动检查目录权限：飞牛的文件授权按应用授予、不在备份里（卸载重装会被回收），导入完直接列出没有权限的目录，点一下就能向飞牛申请授权（桌面里是系统授权面板，浏览器里是飞牛授权确认页），授权完自动复查。',
@@ -2143,7 +2143,7 @@ function onResize() {
             <div class="card">
               <div class="card-head"><h2>项目信息</h2></div>
               <div class="card-body">
-                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.4.15' }}</span></div>
+                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.5.0' }}</span></div>
                 <div class="kv"><span class="k">项目仓库</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter" target="_blank" rel="noopener">mdjbn/video-sorter</a></span></div>
                 <div class="kv"><span class="k">问题反馈</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter/issues" target="_blank" rel="noopener">GitHub Issues</a></span></div>
                 <div class="kv"><span class="k">开源许可</span><span class="v">MIT</span></div>
