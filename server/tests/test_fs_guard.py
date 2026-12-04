@@ -119,7 +119,9 @@ def test_fs_list_without_path_returns_pool_roots(env, c):
     paths = {d["path"] for d in r.json()["dirs"]}
     assert "/" not in paths
     assert "/etc" not in paths
-    assert all(p.startswith(str(env["data"]).rsplit("/", 1)[0]) for p in paths if p)
+    # Windows 上路径是反斜杠，拿 "/" 去切会切不开（v1.5.0 的 Windows CI 就是这里红的）
+    pool = str(env["data"]).replace("\\", "/").rsplit("/", 1)[0]
+    assert all(p.replace("\\", "/").startswith(pool) for p in paths if p)
 
 
 def test_fs_roots_never_expose_system_dirs(env, c):

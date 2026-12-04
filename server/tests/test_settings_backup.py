@@ -7,6 +7,11 @@ from pathlib import Path
 DEFAULT = {"username": "admin", "password": "admin1234", "remember": True}
 
 
+def norm(p: str) -> str:
+    """路径比较统一成正斜杠：Windows 上导入回来的 root_dir 是反斜杠。"""
+    return str(p).replace("\\", "/").rstrip("/")
+
+
 def login(c):
     r = c.post("/api/auth/login", json=DEFAULT)
     assert r.status_code == 200, r.text
@@ -71,17 +76,17 @@ def test_import_merges_without_deleting(env):
     assert all("存储池" in x["reason"] for x in rejected)
 
     settings = c.get("/api/settings").json()["settings"]
-    assert settings["root_dir"] == f"{base}/videos/整理"
+    assert norm(settings["root_dir"]) == norm(f"{base}/videos/整理")
     assert settings["transcode"] is False
     assert settings["theme"] == "dark"
 
     tags = {t["name"]: t for t in c.get("/api/tags").json()["tags"]}
     assert tags["旅行"]["color"] == "#123456"
-    assert tags["旅行"]["dir_path"] == f"{base}/videos/旅行"
-    assert tags["宠物"]["dir_path"] == f"{base}/videos/宠物"
+    assert norm(tags["旅行"]["dir_path"]) == norm(f"{base}/videos/旅行")
+    assert norm(tags["宠物"]["dir_path"]) == norm(f"{base}/videos/宠物")
 
     paths = [s["path"] for s in c.get("/api/sources").json()["sources"]]
-    assert f"{base}/videos/新加的目录" in paths
+    assert norm(f"{base}/videos/新加的目录") in {norm(p) for p in paths}
     assert "/etc/系统目录" not in paths
     # 再导一次：两条同路径的源目录都算「已存在」跳过、两个标签都只更新不新增
     r2 = c.post("/api/settings/import", json=payload)
