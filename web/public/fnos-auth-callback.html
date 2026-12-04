@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>飞牛授权</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    color: #1f2328; background: #f6f7f9;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e6e6e6; background: #17181c; }
+    .card { background: #202127 !important; border-color: #31333b !important; }
+    .path { background: #17181c !important; }
+  }
+  .card {
+    width: min(460px, calc(100vw - 48px)); box-sizing: border-box; padding: 24px;
+    background: #fff; border: 1px solid #e3e5e8; border-radius: 14px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .08);
+  }
+  h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+  p { margin: 0 0 14px; color: #6a6f76; }
+  .path {
+    margin: 0 0 16px; padding: 10px 12px; border-radius: 8px; background: #f2f3f5;
+    word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+  }
+  .error { color: #c62828; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1 id="title">正在返回视频整理…</h1>
+  <p id="message">授权结果已收到。</p>
+  <div class="path" id="path" hidden></div>
+</div>
+<script>
+/*
+ * 飞牛授权回跳页。
+ *
+ * 应用在浏览器里（没有飞牛桌面桥接）时，会用 window.open 打开
+ *   <飞牛系统地址>/app-auth/pick-user-file?appName=…&redirectUri=<本页>&state=…&directory=true
+ * 用户在飞牛界面里选好文件夹，飞牛把该目录授权给应用，然后跳回本页并带上
+ *   status=success|cancel|error & method=pick-user-file & appName=… & state=… & path=["/vol1/…"]
+ *
+ * 本页把结果交给打开它的那个页面（opener/parent），并额外写一份到 localStorage，
+ * 两条通道互为备份：弹窗被 COOP 断开时 postMessage 失效，但 storage 事件仍在。
+ * 本页必须零依赖、不请求任何外部资源 —— 它是在弹窗里被打开的，越快越好。
+ */
+(function () {
+  var q = window.location.search || '';
+  var params = new URLSearchParams(q);
+  var paths = [];
+  var raw = params.get('path');
+  if (raw) {
+    try {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        paths = parsed.filter(function (x) { return typeof x === 'string' && x.length > 0; });
+      }
+    } catch (e) { /* 不是合法 JSON 就当没选 */ }
+  }
+  var error = params.get('error') || '';
+  var status = params.get('status') || (error ? 'error' : (paths.length ? 'success' : 'cancel'));
+  var payload = {
+    type: 'vs-fnos-auth',
+    state: params.get('state') || '',
+    search: q,
+    result: {
+      status: status,
+      error: error,
+      method: params.get('method') || '',
+      path: paths,
+    },
+  };
+
+  function tell(target) {
+    try {
+      if (target && target !== window && !target.closed) {
+        target.postMessage(payload, window.location.origin);
+      }
+    } catch (e) { /* 跨源/已关闭：交给 localStorage */ }
+  }
+  tell(window.opener);
+  tell(window.parent);
+
+  try {
+    window.localStorage.setItem(
+      'vs_appauth_result',
+      JSON.stringify({ state: payload.state, search: q, ts: Date.now() }),
+    );
+  } catch (e) { /* 隐私模式禁用了存储 */ }
+
+  var ok = status === 'success' && paths.length > 0;
+  var title = document.getElementById('title');
+  var message = document.getElementById('message');
+  var box = document.getElementById('path');
+  if (ok) {
+    title.textContent = '已授权给视频整理';
+    message.textContent = '这个窗口会自动关闭，回到视频整理继续操作即可。';
+    box.textContent = paths[0];
+    box.hidden = false;
+  } else if (status === 'cancel') {
+    title.textContent = '没有选择文件夹';
+    message.textContent = '可以关掉这个窗口，回到视频整理重试。';
+  } else {
+    title.textContent = '授权没有完成';
+    message.className = 'error';
+    message.textContent = error || '飞牛没有返回可用的授权结果，请重试。';
+  }
+
+  // 结果已经交出去了，稍等一会儿自动关掉；关不掉也无所谓，用户手动关也行。
+  setTimeout(function () {
+    try { window.close(); } catch (e) { /* 某些浏览器禁止脚本关闭窗口 */ }
+  }, ok ? 900 : 4000);
+})();
+</script>
+</body>
+</html>

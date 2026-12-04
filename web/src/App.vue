@@ -5,10 +5,10 @@ import Login from './components/Login.vue'
 import Icon from './components/Icon.vue'
 import { withBase } from './base'
 import { api, onApiError } from './api'
-import { warmupHostPicker } from './fnos'
+import { takeAppAuthResult, warmupHostPicker } from './fnos'
 import Onboarding from './components/Onboarding.vue'
 import { maybeOpenOnboarding } from './onboard'
-import { toastState } from './toast'
+import { toast, toastState } from './toast'
 
 const router = useRouter()
 const ready = ref(false)
@@ -57,6 +57,13 @@ async function check() {
 }
 
 onMounted(() => {
+  // 从飞牛系统的授权页跳回来时带 status/method/path 参数：提示一下并把路径记下来
+  const auth = takeAppAuthResult()
+  if (auth) {
+    if (auth.path) toast(`已授权文件夹：${auth.path}`)
+    else if (auth.status === 'cancel') toast('没有选择文件夹', true)
+    else toast('授权没有完成，可以再试一次', true)
+  }
   check()
   loadPromo()
   // 在飞牛桌面里提前探一次宿主桥接：第三方应用的 iframe 没有桥接，

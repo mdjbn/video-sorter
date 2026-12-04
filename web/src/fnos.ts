@@ -12,6 +12,8 @@
  * 其它环境（以及握手失败时）用内置的 DirPicker 弹窗兜底。
  */
 
+import { withBase } from './base'
+
 type PickResult = { code: number; msg: string; data?: string[] } | undefined
 
 type TrimAppLike = {
@@ -19,6 +21,7 @@ type TrimAppLike = {
   isStandaloneWeb: boolean
   ready(): Promise<void>
   pickUserFile(params?: Record<string, unknown>): Promise<PickResult>
+  authorizeUserFile?(path: string): Promise<{ code?: number } | undefined>
 }
 
 let sdkPromise: Promise<TrimAppLike | null> | null = null
@@ -107,6 +110,25 @@ export async function hostPickerReady(): Promise<boolean> {
  * - 返回 null：用户取消了
  * - 返回 undefined：当前环境没有宿主选择器（调用方应回退到内置目录浏览）
  */
+/**
+ * 把选中目录的**上一级**也授权给应用（尽力而为）。
+ *
+ * 飞牛的系统选择器只授权你选中的那一个目录，于是应用能读 `/vol1/x/videos/旅行`
+ * 却读不到 `/vol1/x/videos` —— 在内置目录浏览器里点「上一级」就变成没权限。
+ * 宿主桥接提供 `authorizeUserFile(path)`，可以额外授权一个路径，所以选完顺手把
+ * 父目录也授权掉。失败无所谓（老版本 SDK 没有这个方法 / 用户没同意），
+ * 浏览器直连场景没有桥接，只能靠「再选一次上一级目录」。
+ */
+async function authorizeParent(sdk: TrimAppLike, picked: string): Promise<void> {
+  const parent = picked.replace(/\/+$/, '').split('/').slice(0, -1).join('/')
+  if (!parent || !sdk.authorizeUserFile) return
+  try {
+    await sdk.authorizeUserFile(parent)
+  } catch {
+    /* 用户拒绝或系统不支持：忽略 */
+  }
+}
+
 export async function pickDirFromHost(
   opts: { title?: string; okText?: string } = {},
 ): Promise<string | null | undefined> {
@@ -128,9 +150,310 @@ export async function pickDirFromHost(
 
     if (res.code !== 0) return null
     const first = (res.data || [])[0]
+    if (first) void authorizeParent(sdk, first)
     return first || null
   } catch {
     // 宿主里调用失败（版本太老 / 没授权）就退回内置浏览
     return undefined
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 浏览器直连时的「飞牛文件选择器」
+ *
+ * 在飞牛桌面里，iframe 有宿主桥接，直接用 pickDirFromHost()。
+ * 但用户经常直接用浏览器打开 http://<nas>:18610 —— 这时没有桥接，
+ * 而 /vol1 根目录是 root 0000、用户目录是 0700，应用连列目录都做不到，
+ * 必须让飞牛把目录授权给本应用才行。
+ *
+ * 飞牛的 Web 端为此提供了 /app-auth/<method> 页面（系统界面的一部分）：
+ *   <飞牛系统地址>/app-auth/pick-user-file
+ *     ?appName=<包名>&redirectUri=<回跳地址>&state=<随机串>&directory=true
+ * 用户在飞牛界面里选好文件夹后，系统会调 addAppAuthorizationFolder() 把该目录
+ * 授权给应用，然后跳回 redirectUri 并带上
+ *   status=success|cancel|error & method=pick-user-file & path=["/vol1/..."...]
+ *
+ * 回跳地址指向本站的静态页 public/fnos-auth-callback.html：它把结果 postMessage
+ * 给打开它的窗口，同时写一份到 localStorage（两条通道互为备份）。因此这里用
+ * **弹窗**而不是整页跳转 —— 整页跳转会丢掉用户正在填的表单。
+ *
+ * 飞牛系统地址的猜法与 dsh-fnos-advanced 插件一致：
+ *   1. 页面本身挂在网关下（路径以 /app/ 开头）→ 授权页就在同一个 origin；
+ *   2. 就是 443 的 https → 同一个 origin；
+ *   3. 其余情况（直连 IP:端口 / 反代）→ 同主机的 5666（fnOS 默认网关端口），
+ *      用户可以在选择器里改成自己的地址（存 localStorage）。
+ * ------------------------------------------------------------------ */
+
+const AUTH_BASE_KEY = 'vs_fnos_origin'
+const AUTH_STATE_KEY = 'vs_appauth_state'
+/** 最近一次通过飞牛界面授权到的目录，选择器里可以一键使用。 */
+export const AUTH_LAST_KEY = 'vs_last_authorized_dir'
+
+/** 飞牛系统地址：用户没设过就猜「同一台主机的 5666 端口」（fnOS 默认 HTTP 端口）。 */
+export function appAuthBase(): string {
+  try {
+    const saved = localStorage.getItem(AUTH_BASE_KEY)
+    if (saved) return saved.replace(/\/+$/, '')
+  } catch {
+    /* localStorage 不可用时忽略 */
+  }
+  if (typeof location === 'undefined') return 'http://localhost:5666'
+  const { origin, pathname, protocol, hostname, port } = location
+  // 走飞牛网关时（/app/<前缀>/…），授权页就在同一个 origin 上
+  if (/^\/app(?:\/|$)/.test(pathname)) return origin
+  // 标准端口的 https 通常也能在根路径上访问到网关
+  if (protocol === 'https:' && (port === '' || port === '443')) return origin
+  return `${protocol}//${hostname}:5666`
+}
+
+export function setAppAuthBase(v: string): void {
+  try {
+    const t = v.trim().replace(/\/+$/, '')
+    if (t) localStorage.setItem(AUTH_BASE_KEY, t)
+    else localStorage.removeItem(AUTH_BASE_KEY)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 授权回跳页（本站静态页，见 public/fnos-auth-callback.html）。 */
+export function appAuthRedirectUri(): string {
+  return location.origin + withBase('/fnos-auth-callback.html')
+}
+
+/**
+ * 生成授权页地址（不跳转）。
+ * `redirect` 默认指向本站的回跳页；弹窗被浏览器拦掉时改用应用根地址整页跳，
+ * 那时由 App.vue 的 `takeAppAuthResult()` 从地址栏读结果。
+ */
+export function buildAppAuthUrl(state?: string, redirect?: string): string {
+  const st = state || randomState()
+  const u = new URL(`${appAuthBase()}/app-auth/pick-user-file`)
+  u.searchParams.set('appName', 'com.videosorter.app')
+  u.searchParams.set('redirectUri', redirect || appAuthRedirectUri())
+  u.searchParams.set('state', st)
+  u.searchParams.set('directory', 'true')
+  return u.toString()
+}
+
+function randomState(): string {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+}
+
+/**
+ * 在点击事件里同步开一个空白弹窗（浏览器只允许在用户手势里开窗）。
+ * 拿不到弹窗说明被拦截，调用方应退回整页跳转。
+ */
+export function openAppAuthPopup(): Window | null {
+  try {
+    return window.open('', 'vs_fnos_auth', 'width=560,height=720,menubar=no,toolbar=no,location=no,status=no')
+  } catch {
+    return null
+  }
+}
+
+export type AppAuthOutcome = {
+  /** success / cancel / error / cancelled（弹窗被关掉） */
+  status: string
+  path: string
+  error: string
+}
+
+const AUTH_MSG_TYPE = 'vs-fnos-auth'
+const AUTH_RESULT_KEY = 'vs_appauth_result'
+/** 用户在飞牛选择器里翻目录可能很慢，给足 5 分钟。 */
+const AUTH_TIMEOUT_MS = 5 * 60 * 1000
+
+function parseStored(state: string): AppAuthOutcome | null {
+  try {
+    const raw = localStorage.getItem(AUTH_RESULT_KEY)
+    if (!raw) return null
+    const v = JSON.parse(raw) as { state?: string; search?: string; ts?: number }
+    if (!v || (v.state && state && v.state !== state)) return null
+    const q = new URLSearchParams(v.search || '')
+    const paths = parsePathParam(q.get('path'))
+    return {
+      status: q.get('status') || (paths.length ? 'success' : 'cancel'),
+      path: paths[0] || '',
+      error: q.get('error') || '',
+    }
+  } catch {
+    return null
+  }
+}
+
+function parsePathParam(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.length > 0) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 等一次授权结果：postMessage（回跳页 → opener）、storage 事件、以及弹窗关闭。
+ * 返回 status=success 时 path 就是被授权（并已加进应用授权名单）的目录。
+ */
+export function awaitAppAuth(popup: Window | null, state: string): Promise<AppAuthOutcome> {
+  return new Promise<AppAuthOutcome>((resolve) => {
+    let settled = false
+    let pollTimer = 0
+    let closeTimer = 0
+    let timeoutTimer = 0
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage)
+      window.removeEventListener('storage', onStorage)
+      window.clearInterval(pollTimer)
+      window.clearTimeout(closeTimer)
+      window.clearTimeout(timeoutTimer)
+      try {
+        localStorage.removeItem(AUTH_RESULT_KEY)
+      } catch {
+        /* 忽略 */
+      }
+    }
+    const finish = (out: AppAuthOutcome) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(out)
+    }
+    const acceptSearch = (search: string) => {
+      const q = new URLSearchParams(search)
+      const paths = parsePathParam(q.get('path'))
+      finish({
+        status: q.get('status') || (paths.length ? 'success' : 'cancel'),
+        path: paths[0] || '',
+        error: q.get('error') || '',
+      })
+    }
+
+    function onMessage(ev: MessageEvent) {
+      if (ev.origin !== location.origin) return
+      const data = ev.data as { type?: string; state?: string; search?: string } | null
+      if (!data || data.type !== AUTH_MSG_TYPE) return
+      if (data.state && state && data.state !== state) return
+      if (typeof data.search === 'string') acceptSearch(data.search)
+    }
+    function onStorage(ev: StorageEvent) {
+      if (ev.key !== AUTH_RESULT_KEY || !ev.newValue) return
+      const got = parseStored(state)
+      if (got) finish(got)
+    }
+
+    window.addEventListener('message', onMessage)
+    window.addEventListener('storage', onStorage)
+
+    // 回跳页可能已经写过结果（用户很快就选完了）
+    const early = parseStored(state)
+    if (early) {
+      finish(early)
+      return
+    }
+
+    pollTimer = window.setInterval(() => {
+      if (!popup || popup.closed) {
+        window.clearInterval(pollTimer)
+        // 给回跳页一点时间把结果写进 storage，再判定为「用户关掉了窗口」
+        closeTimer = window.setTimeout(() => {
+          const late = parseStored(state)
+          if (late) finish(late)
+          else finish({ status: 'cancelled', path: '', error: '授权窗口已关闭' })
+        }, 450)
+      }
+    }, 500)
+
+    timeoutTimer = window.setTimeout(() => {
+      finish({ status: 'cancelled', path: '', error: '授权超时，请重试' })
+    }, AUTH_TIMEOUT_MS)
+  })
+}
+
+/**
+ * 浏览器直连时打开飞牛授权页并等结果。
+ * 必须在点击事件里**同步**调用（内部第一步就 window.open）。
+ */
+export function startAppAuthPick(): Promise<AppAuthOutcome> {
+  const state = randomState()
+  const popup = openAppAuthPopup()
+  if (!popup || popup.closed) {
+    // 弹窗被拦截：退回整页跳转（会丢掉当前表单，但至少还能授权）。
+    // 回跳目标改成应用根地址 + 一个占位参数，飞牛会往后追加 &status=…，
+    // 由 takeAppAuthResult() 在页面加载时收口。
+    try {
+      sessionStorage.setItem(AUTH_STATE_KEY, state)
+    } catch {
+      /* 忽略 */
+    }
+    location.assign(buildAppAuthUrl(state, location.origin + withBase('/') + '?vs_auth=1'))
+    return new Promise<AppAuthOutcome>(() => {
+      /* 页面即将离开，不会返回 */
+    })
+  }
+  const url = buildAppAuthUrl(state)
+  try {
+    popup.location.replace(url)
+  } catch {
+    popup.location.href = url
+  }
+  return awaitAppAuth(popup, state).then((out) => {
+    // 记住最近一次授权到的目录，下次点「选择文件夹」可以一键进去
+    if (out.status === 'success' && out.path) {
+      try {
+        localStorage.setItem(AUTH_LAST_KEY, out.path)
+      } catch {
+        /* 忽略 */
+      }
+    }
+    return out
+  })
+}
+
+/**
+ * 读取授权页回跳的参数，并把它们从地址栏清掉（避免刷新时重复处理）。
+ * 没有回跳参数时返回 null。
+ */
+export function takeAppAuthResult(): { status: string; path: string; error: string } | null {
+  try {
+    const q = new URLSearchParams(location.search)
+    const method = q.get('method')
+    if (!method) return null
+    const status = q.get('status') || ''
+    const error = q.get('error') || ''
+    let path = ''
+    const raw = q.get('path')
+    if (raw) {
+      try {
+        const arr = JSON.parse(raw)
+        if (Array.isArray(arr) && arr.length) path = String(arr[0])
+      } catch {
+        /* path 不是合法 JSON 就当作没选 */
+      }
+    }
+    for (const k of ['method', 'status', 'path', 'state', 'appName', 'error']) q.delete(k)
+    const qs = q.toString()
+    history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash)
+    if (path) {
+      try {
+        localStorage.setItem(AUTH_LAST_KEY, path)
+      } catch {
+        /* 忽略 */
+      }
+    }
+    return { status, path, error }
+  } catch {
+    return null
+  }
+}
+
+/** 最近一次授权到的目录（没有就返回空串）。 */
+export function lastAuthorizedDir(): string {
+  try {
+    return localStorage.getItem(AUTH_LAST_KEY) || ''
+  } catch {
+    return ''
   }
 }

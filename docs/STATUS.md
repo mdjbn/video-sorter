@@ -125,6 +125,7 @@ cd src-tauri && cargo check --target x86_64-pc-windows-gnu
 | 整理 → 整批失败 | 红块「上次整理失败」+ 后端 detail 原文 |
 | 上架整改 1.4.10 | 新装 0 标签、选择器只列存储池、上一级可回、首次引导 | ✅ 本机通过 | pytest 219 passed、vue-tsc/build、puppeteer 实测 5 项 |
 | 上架整改 1.4.11 | 目录选择器接飞牛系统选择器（选择即授权）、引导序号居中 | ✅ 本机通过 | preflight --fast 全绿（pytest 219 passed）、puppeteer 实测选择器入口与上一级、待真机验证授权后能否浏览用户目录 |
+| 上架整改 1.4.12 | 网页（浏览器直连）里也能用飞牛文件选择器：弹窗授权 + 站内回跳页 + postMessage/localStorage 双通道；授权根处「上一级」禁用并说明 | ✅ 本机通过 | preflight --fast 全绿（pytest 219 passed）、puppeteer 实测按钮/弹窗 URL/回跳页 relay/授权根钳制；待真机在浏览器里走完一次授权 |
 | 整理 → 部分成功 | 「整理 2 个 → 旅行 / 美食」+「撤销」；红块「1 个被跳过」；待整理剩 1 个 |
 | 启动 / 播放 / 连通性 | 1.3.6 App 连 1.3.6 后端正常播放，关于页显示 v1.3.6 |
 
