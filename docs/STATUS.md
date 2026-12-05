@@ -1,6 +1,9 @@
 # 交付状态与验证矩阵
 
-> 当前开发版 **v1.4.17**（未发版；已发布的仍是 **v1.4.5**，线上 18610 跑的是 1.4.16 代码，本版未部署）。
+> 当前版本 **v1.5.0**（已发布，tag `v1.5.0` @ `9f6cceb`，Release 六附件齐全）。
+> ⚠️ **线上 18610 目前是「已卸载」状态**：2026-12-05 按要求卸载重装，卸载成功但应用中心的安装接口整体异常
+> （`install/task`、`install/cancel` 都回 `{"code":10030,"msg":""}`，包本身 `--dry-run` 全绿），需重启应用中心/NAS 后
+> 装 `/vol1/@appshare/Harness/vs-150/videosorter-1.5.0-x86.fpk`，详见 HANDOFF §8.63 ③。
 > 三条里程碑（M1 服务端+网页端、M2 安卓端、M3 Windows 桌面端/发版）的代码都已落地。
 > 下表区分「本机已验证」与「只能在 CI / 真机上验证」，避免把没跑过的当成跑过了。
 
@@ -23,12 +26,13 @@ chmod +x run.sh
 | 后端 | 接口/扫描/播放/整理/撤销/上传/发现/完整备份 | ✅ 本机通过 | `cd server && .venv/bin/python -m pytest -q` → **251 passed**（Windows 上跳过 9 个只读目录用例，见下）|
 | 后端 | Range 播放 + 按需 HLS 转码 | ✅ 本机通过 | pytest 内 mkv→HLS 用例（`index.m3u8` + `seg00000.ts`）|
 | 网页端 | 类型检查 + 生产构建 | ✅ 本机通过 | `cd web && npx vue-tsc --noEmit && npm run build:only` |
-| 网页端 | 端到端（登录/播放/打标签/主题/整理/撤销/管理页） | ✅ 本机通过 | `bash tools/e2e-web.sh` → **22/22 PASS**（CI：`.github/workflows/e2e.yml`；含「默认口令登录后要求先设新密码」）|
-| 网页端 | 完整备份（视频库 + 播放进度 + 整理历史）+ 恢复后自动扫描（1.4.17） | ✅ 本机通过 | 两个本地实例端到端：A 建库导出 `format_version 2 / videos 6 / batches 1`，B 空库导入 → `pending 6` → 自动扫描 `matched 6 / tagged 2 / progress 2 / added_at 6`，标签/进度/整理历史全部对上；同一备份导两遍幂等（`files` 不翻倍）；冲突标签（同名不同路径且在用）报「标签名重复」且不改本机路径；puppeteer 截图 `v1417-backup-card.png`、`v1417-conflict.png` |
+| 网页端 | 端到端（登录/播放/打标签/主题/整理/撤销/管理页） | ✅ 本机通过（1.5.0 起 23 项） | `bash tools/e2e-web.sh` → **23/23 PASS**（CI：`.github/workflows/e2e.yml`；含「默认口令登录后要求先设新密码」）|
+| 网页端 | 完整备份（视频库 + 播放进度 + 整理历史）+ 恢复后自动扫描（v1.5.0 已发布） | ✅ 本机通过 | 两个本地实例端到端：A 建库导出 `format_version 2 / videos 6 / batches 1`，B 空库导入 → `pending 6` → 自动扫描 `matched 6 / tagged 2 / progress 2 / added_at 6`，标签/进度/整理历史全部对上；同一备份导两遍幂等（`files` 不翻倍）；冲突标签（同名不同路径且在用）报「标签名重复」且不改本机路径；puppeteer 截图 `v1417-backup-card.png`、`v1417-conflict.png` |
 | 网页端 | 扫描队列面板 + 逐目录 toast（未发版） | ✅ 本机通过 | 18942 + puppeteer：按钮在主题按钮左侧、面板进度/排队/历史、逐目录 6 条 toast 全播；截图 `v139-scan-panel-*.png` |
 | 网页端 | 设置页卡片重排（未发版，**§8.36 已作废**） | ❌ 用户否决（说更乱） | 两列 grid 按行排，卡片高度不同就必然留空；光挪顺序躲不掉，见 §8.37 |
 | 网页端 | 设置页改两列瀑布流（未发版） | ✅ 本机通过 | 两个 `.set-col` 独立堆叠，行内零空白（卡片高 280/524/156 与 352/385/287 各不相同）；列高 988/1052；1100/820/560px 单列无横向滚动；顺手修好 GPU 开启时编码器下拉空白（`auto` 被过滤）；e2e 21/21；截图 `v139-settings-masonry*.png` |
 | 网页端 | 上次扫描结果落库并显示（未发版） | ✅ 本机通过 | 18942：源文件夹 `97 个视频 · 上次扫描 今天 16:25 · 新增 1`；标签 `扫于 今天 16:25 · 无变化`，悬停看完整明细；截图 `v139-last-scan-result-*.png` |
+| 发布 | v1.5.0（完整备份 + e2e 修复）tag `v1.5.0` @ `9f6cceb` | ✅ 已发布 | CI Release 五 job 全绿，六附件（arm/x86 fpk、arm64/armeabi apk、x64 setup.exe/msi）；顺手修了 Windows 上两条把路径当正斜杠比较的用例（`test_fs_guard.py:122`、`test_settings_backup.py:74/80/81/84`）；后端 251 passed、网页端 build 通过、e2e 23/23；HANDOFF §8.63 |
 | 发布 | v1.3.9 九处版本号 + 两处 changelog 同步，四产物构建通过 | ✅ 已发布 | 后端 180 passed、安卓 34/34、e2e 21/21；APK `10309/1.3.9` 签名 `476ee598…c225`；fpk 31.6 MB 解包核对通过；真机装 release 包正常；CI run `41642972157` 五 job 全绿，Release 六附件 |
 | 修复 | `norm_path` 在 Windows 上把盘根 `D:\` 截成 `D:`（CI windows job 两次红） | ✅ 已修 | 改用 `_is_root_text()`（平台原生 `Path.parent == Path` + 跨平台形状判断）；测试改成 `Path.cwd().anchor` 并新增盘根用例；HANDOFF §8.39 |
 | 安卓 | 跟上扫描改动：排队态不算完成 / 建标签必填目录 + 422 可读 / 按目录显示上次扫描 / 逐目录结果 toast（未发版，§8.38） | ✅ 真机通过 | M2104K10AC + 18942：标签页 5 行显示「扫于 今天 19:55 · 没有变化 / 没有视频 / 未扫描」，点单个标签 ⟳ 弹「标签「运动」：没有视频」，源文件夹页两行各带上次扫描；单测 34/34；截图 `v139-android-*.png` |
