@@ -1,7 +1,7 @@
 """生成 fnOS 应用图标（纯标准库）。
 
 复用 packaging/gen-icons.py 的绘制逻辑，输出：
-- packaging/fnos/project/ICON.PNG (64x64，桌面图标列表用)
+- packaging/fnos/project/ICON.PNG (256x256)
 - packaging/fnos/project/ICON_256.PNG (256x256)
 - packaging/fnos/project/app/ui/images/icon_256.png / icon_64.png
 """
@@ -25,7 +25,7 @@ def _load_renderer():
 def main() -> None:
     gen = _load_renderer()
     targets = {
-        PROJ / "ICON.PNG": 64,
+        PROJ / "ICON.PNG": 256,
         PROJ / "ICON_256.PNG": 256,
         PROJ / "app" / "ui" / "images" / "icon_256.png": 256,
         PROJ / "app" / "ui" / "images" / "icon_64.png": 64,
