@@ -2044,7 +2044,7 @@ function onResize() {
                 <div class="card-head">
                   <h2>备份与恢复</h2>
                   <div class="spacer" />
-                  <button class="btn sm" @click="backupSettings"><Icon name="download" :size="14" />完整备份</button>
+                  <button class="btn ghost sm" @click="backupSettings"><Icon name="download" :size="14" />完整备份</button>
                   <button class="btn ghost sm" :disabled="importing" @click="pickImportFile">
                     <Icon name="upload" :size="14" />{{ importing ? '导入中…' : '导入' }}
                   </button>
