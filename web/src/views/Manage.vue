@@ -1312,6 +1312,7 @@ const themeTitle = computed(() => `切换主题 · 当前：${THEME_LABEL[themeM
 
 /* ---------------- 更新日志（关于页只显示最近 5 条） ---------------- */
 const LOGS: { v: string; text: string }[] = [
+  { v: '1.5.1', text: '设置页「完整备份」和「导入」两个按钮样式统一——原来一个是灰底、一个是描边，看着像两种不同级别的操作，现在与设置页其它按钮一致。' },
   { v: '1.5.0', text: '备份升级为「完整备份」——除了设置、源文件夹和标签，还把视频库（每个视频的标签、播放进度、加入时间）和整理历史一起导出；恢复完自动扫一次全库，把标签和进度贴回扫到的视频上——只补空的，不会盖掉你后来改过的标签；同名标签指向不同目录时，本机已经在用的会提示你先改名，没用过的直接采用备份里的目录；恢复来的整理记录不能撤销。只想要配置的还有「仅导出配置」。' },
   {
     v: '1.4.16',
@@ -2143,7 +2144,7 @@ function onResize() {
             <div class="card">
               <div class="card-head"><h2>项目信息</h2></div>
               <div class="card-body">
-                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.5.0' }}</span></div>
+                <div class="kv"><span class="k">版本</span><span class="v">{{ info?.version || '1.5.1' }}</span></div>
                 <div class="kv"><span class="k">项目仓库</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter" target="_blank" rel="noopener">mdjbn/video-sorter</a></span></div>
                 <div class="kv"><span class="k">问题反馈</span><span class="v"><a class="repo-a" href="https://github.com/mdjbn/video-sorter/issues" target="_blank" rel="noopener">GitHub Issues</a></span></div>
                 <div class="kv"><span class="k">开源许可</span><span class="v">MIT</span></div>
