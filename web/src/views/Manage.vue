@@ -1279,6 +1279,34 @@ async function revokeAll() {
   try { await api.revokeAll(); await loadSessions(); toast('已退出全部设备') }
   catch (e: any) { toast(e?.message || '操作失败', true) }
 }
+async function revokeOthers() {
+  try {
+    const r = await api.revokeOthers()
+    await loadSessions()
+    toast(r.revoked ? `已退出其它设备（${r.revoked} 个）` : '没有其它设备在登录')
+  } catch (e: any) { toast(e?.message || '操作失败', true) }
+}
+// 把 User-Agent 粗解析成「系统 · 浏览器」，够区分设备就行，不引库
+function deviceLabel(ua: string) {
+  if (!ua) return '未知设备'
+  // 手机 App 自己报的 UA：VideoSorter-App/1.5.2 (Android 13; M2104K10AC; abc123)
+  const app = ua.match(/VideoSorter-App\/[\d.]+ \(([^;]+); ([^;]+);/)
+  if (app) return `${app[2].trim()} · App`
+  const s = ua.toLowerCase()
+  let os = ''
+  if (s.includes('windows')) os = 'Windows'
+  else if (s.includes('android')) os = 'Android'
+  else if (s.includes('iphone') || s.includes('ipad') || s.includes('ios')) os = 'iOS'
+  else if (s.includes('mac os')) os = 'macOS'
+  else if (s.includes('linux')) os = 'Linux'
+  let br = ''
+  if (s.includes('okhttp')) br = 'App'
+  else if (s.includes('edg/')) br = 'Edge'
+  else if (s.includes('chrome') || s.includes('crios')) br = 'Chrome'
+  else if (s.includes('firefox') || s.includes('fxios')) br = 'Firefox'
+  else if (s.includes('safari')) br = 'Safari'
+  return [os, br].filter(Boolean).join(' · ') || '未知设备'
+}
 const logoutModal = ref(false)
 const appDl = reactive({
   show: false,
@@ -1957,14 +1985,19 @@ function onResize() {
             </div>
           </div>
           <div class="card" style="margin-top:14px">
-            <div class="card-head"><h2>已登录的设备</h2><div class="sp" /><button class="btn ghost sm" @click="revokeAll">全部退出</button></div>
+            <div class="card-head"><h2>已登录的设备</h2><div class="sp" /><button class="btn ghost sm" :disabled="sessions.length < 2" @click="revokeOthers">退出其它设备</button></div>
             <div class="card-body">
               <div v-for="(s, i) in sessions" :key="i" class="sess">
                 <Icon name="shield" :size="15" style="color:var(--muted-2)" />
-                <span style="flex:1">会话 {{ i + 1 }} · 登录于 {{ fmtTime(s.created_at) }}</span>
+                <span style="flex:1">
+                  {{ deviceLabel(s.user_agent) }}
+                  <span v-if="s.current" class="cur-tag">当前</span>
+                  <span style="color:var(--muted-2)"> · 登录于 {{ fmtTime(s.created_at) }}</span>
+                </span>
                 <span style="color:var(--muted-2);font-size:11.5px">最近使用 {{ s.last_used_at ? fmtTime(s.last_used_at) : '—' }}</span>
               </div>
               <div v-if="!sessions.length" class="empty">暂无其它会话</div>
+              <div class="sess-note">同一个浏览器重复登录只会保留一条；30 天没动过的记录会自动清掉。</div>
             </div>
           </div>
         </template>

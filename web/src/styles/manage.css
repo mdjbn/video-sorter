@@ -194,6 +194,8 @@
 .log-item .dt { width: 74px; color: var(--muted-2); flex: none; font-size: 11.5px; padding-top: 1px; }
 .sess { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .sess:last-child { border-bottom: none; }
+.sess .cur-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 17px; display: inline-block; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.sess-note { margin-top: 8px; color: var(--muted-2); font-size: 11.5px; }
 
 @media (max-width: 1180px) {
   .stats { grid-template-columns: repeat(2, 1fr); }

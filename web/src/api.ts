@@ -353,8 +353,9 @@ export const api = {
   changePassword: (old_password: string, new_password: string) =>
     post<{ ok: boolean; message: string }>('/auth/password', { old_password, new_password }),
   changeUsername: (username: string) => post<{ ok: boolean; message: string }>('/auth/username', { username }),
-  sessions: () => get<{ sessions: { token: string; created_at: string; last_used_at: string; current: boolean }[] }>('/auth/sessions'),
+  sessions: () => get<{ sessions: { token: string; created_at: string; last_used_at: string; user_agent: string; current: boolean }[] }>('/auth/sessions'),
   revokeAll: () => post<{ ok: boolean }>('/auth/revoke-all'),
+  revokeOthers: () => post<{ ok: boolean; revoked: number }>('/auth/revoke-others'),
 
   // 设置/信息
   settings: () => get<{ settings: Record<string, any>; defaults: Record<string, any> }>('/settings'),

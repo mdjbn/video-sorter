@@ -77,6 +77,15 @@ def create_app(cfg: Config | None = None, web_dir: Path | str | None = None,
             ensure_upload_source(st)
         except Exception as e:  # noqa: BLE001 - 目录不可写不应阻止服务启动
             print(f"[warn] 上传目录登记失败：{e}")
+        # 合并历史遗留的同浏览器登录记录（老版本每次登录都发新令牌且不清理），
+        # 再清掉 30 天没动过的令牌；失败不该影响启动
+        try:
+            merged = st.auth.dedupe_browsers()
+            if merged:
+                print(f"[info] 合并了 {merged} 条同浏览器的旧登录记录")
+            st.auth.prune_tokens(30)
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] 清理登录记录失败：{e}")
         # 封面规则从「视频 15% 处截帧」改成「第一帧」：清掉旧封面，由 /thumb 首次访问时按新规则重建
         try:
             if st.db.get_setting("thumb_spec") != "first_frame":

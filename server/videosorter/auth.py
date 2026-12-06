@@ -102,11 +102,12 @@ class AuthService:
         return True, "用户名已更新"
 
     # ---------- 令牌 ----------
-    def issue_token(self, user_id: int) -> str:
+    def issue_token(self, user_id: int, user_agent: str = "") -> str:
         token = secrets.token_urlsafe(TOKEN_BYTES)
         self.db.execute(
-            "INSERT INTO tokens (token, user_id, created_at, last_used_at) VALUES (?,?,?,?)",
-            (token, user_id, now_iso(), now_iso()),
+            "INSERT INTO tokens (token, user_id, created_at, last_used_at, user_agent)"
+            " VALUES (?,?,?,?,?)",
+            (token, user_id, now_iso(), now_iso(), (user_agent or "")[:200]),
         )
         return token
 
@@ -125,10 +126,61 @@ class AuthService:
     def revoke_all(self) -> None:
         self.db.execute("DELETE FROM tokens")
 
+    def revoke_others(self, keep: str) -> int:
+        """退出其它设备，保留当前这条会话。"""
+        with self.db.tx() as c:
+            cur = c.execute("DELETE FROM tokens WHERE token<>?", (keep,))
+            return int(cur.rowcount or 0)
+
+    def replace_same_browser(self, user_id: int, user_agent: str, keep: str) -> int:
+        """同一浏览器（UA 相同）重新登录时，把它自己的旧令牌删掉。
+
+        每次登录都会新发一条令牌；同一个浏览器反复登录就会堆出「同一台电脑」的一串记录，
+        「已登录的设备」里全是噪音。这里只保留刚发的这条，其它设备（UA 不同）不受影响。
+        """
+        ua = (user_agent or "")[:200]
+        if not ua:
+            return 0
+        with self.db.tx() as c:
+            cur = c.execute(
+                "DELETE FROM tokens WHERE user_id=? AND token<>? AND user_agent=?",
+                (user_id, keep, ua),
+            )
+            return int(cur.rowcount or 0)
+
+    def dedupe_browsers(self) -> int:
+        """把同一用户、同一 UA 的历史旧令牌合并成一条（保留最新的那条）。
+
+        历史版本每次登录都发新令牌且从不清理，库里可能已经堆了很多条；启动时跑一次，
+        「已登录的设备」立刻变干净。注意老库里 user_agent 全是空串，会被合并成一条 ——
+        升级后其它设备需要重新登录一次（一次性，之后不会再有）。
+        """
+        with self.db.tx() as c:
+            cur = c.execute(
+                "DELETE FROM tokens WHERE rowid NOT IN ("
+                " SELECT MAX(rowid) FROM tokens GROUP BY user_id, user_agent)"
+            )
+            return int(cur.rowcount or 0)
+
+    def prune_tokens(self, days: int = 30) -> int:
+        """清掉长期没动过的令牌（换了设备、清了 Cookie 之后留下的孤儿记录）。
+
+        用 SQLite 的 datetime() 比较：created_at / last_used_at 存的是带时区偏移的
+        ISO 串（+08:00），直接字符串比较会错。
+        """
+        with self.db.tx() as c:
+            cur = c.execute(
+                "DELETE FROM tokens WHERE datetime(COALESCE(last_used_at, created_at))"
+                " < datetime('now', ?)",
+                (f"-{int(days)} days",),
+            )
+            return int(cur.rowcount or 0)
+
     def sessions(self, current: str | None = None) -> list[dict[str, Any]]:
         return [
             {"token": r["token"][:8] + "…", "created_at": r["created_at"],
              "last_used_at": r["last_used_at"],
+             "user_agent": r["user_agent"] or "",
              "current": bool(current) and r["token"] == current}
             for r in self.db.query("SELECT * FROM tokens ORDER BY created_at DESC")
         ]

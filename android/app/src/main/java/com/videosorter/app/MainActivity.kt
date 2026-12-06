@@ -36,11 +36,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         installImageLoader()
+        installUserAgent()
         // 播放缓存（预加载写入、播放读取）：上限取自「设置 → 缓存与储存 → 本机播放缓存上限」，
         // 改完之后下次进播放页（或下次启动 App）才按新上限重建
         com.videosorter.app.data.MediaCache.init(applicationContext)
         com.videosorter.app.data.Preloader.attach(applicationContext)
         setContent { AppRoot() }
+    }
+
+    /**
+     * 给所有 API 请求带上自己的 User-Agent。服务端按 UA 认「同一台设备」：
+     * 同一浏览器/同一台手机重复登录只保留一条记录；不带的话所有安卓机的
+     * OkHttp 默认 UA 一模一样，两台设备会被认成同一台、互相顶下线。
+     * ANDROID_ID 在同一台设备上是稳定的（重装不变），用来区分同型号的两台机器。
+     */
+    private fun installUserAgent() {
+        val model = android.os.Build.MODEL ?: "Android"
+        val sys = "Android ${android.os.Build.VERSION.RELEASE ?: ""}".trim()
+        val installId = runCatching {
+            android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.takeLast(6) ?: ""
+        val ver = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull() ?: ""
+        com.videosorter.app.data.Api.userAgent =
+            "VideoSorter-App/$ver ($sys; $model; ${installId})"
     }
 
     /**

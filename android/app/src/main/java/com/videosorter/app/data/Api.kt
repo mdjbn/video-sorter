@@ -53,6 +53,16 @@ class Api(baseUrl: String, var token: String? = null) {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
+        // 带上自己的 UA：服务端按 UA 认「同一台设备」，登录记录不会一台设备刷出一串；
+        // 不设的话 OkHttp 的默认 UA 所有手机都一样，两台设备会被当成同一台互相顶掉
+        .addInterceptor { chain ->
+            val req = chain.request()
+            if (userAgent.isNotBlank()) {
+                chain.proceed(req.newBuilder().header("User-Agent", userAgent).build())
+            } else {
+                chain.proceed(req)
+            }
+        }
         .build()
 
     fun thumbUrl(v: Video): String =
@@ -345,5 +355,9 @@ class Api(baseUrl: String, var token: String? = null) {
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val EMPTY = ByteArray(0).toRequestBody(null, 0, 0)
+
+        /** 由 App 启动时设置：`VideoSorter-App/<版本> (Android <系统>; <机型>; <安装 ID>)`。 */
+        @Volatile
+        var userAgent: String = ""
     }
 }

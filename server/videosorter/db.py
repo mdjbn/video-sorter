@@ -29,7 +29,9 @@ CREATE TABLE IF NOT EXISTS tokens (
   token        TEXT PRIMARY KEY,
   user_id      INTEGER NOT NULL,
   created_at   TEXT NOT NULL,
-  last_used_at TEXT
+  last_used_at TEXT,
+  -- 登录设备（User-Agent）：同一个浏览器重复登录时靠它认出「是同一条」，替换掉旧记录
+  user_agent   TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sources (
@@ -190,6 +192,10 @@ class Database:
                 c.execute("ALTER TABLE tags ADD COLUMN last_scan_at TEXT")
             if "last_scan_result" not in tcols:
                 c.execute("ALTER TABLE tags ADD COLUMN last_scan_result TEXT")
+            # 老库升级：tokens 记下登录设备的 UA，否则「已登录的设备」里同一个浏览器会堆一串
+            tkcols = {r["name"] for r in c.execute("PRAGMA table_info(tokens)").fetchall()}
+            if "user_agent" not in tkcols:
+                c.execute("ALTER TABLE tokens ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''")
             # 新装不预置任何标签（1.4.10 起）：预置「旅行/美食/运动/学习/待整理」会让
             # 用户一打开就看到一堆自己没建过的标签，还得逐个删。标签由用户自己建，
             # 目录默认落在数据目录下的 organized/<标签名>。
