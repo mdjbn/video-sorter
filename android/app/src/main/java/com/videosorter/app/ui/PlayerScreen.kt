@@ -1,5 +1,6 @@
 package com.videosorter.app.ui
 
+import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -98,6 +99,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.videosorter.app.R
 import com.videosorter.app.data.Api
 import com.videosorter.app.data.Counts
 import com.videosorter.app.data.Tag
@@ -664,13 +666,16 @@ fun PlayerScreen(
                 if (page == pagerState.currentPage) {
                     AndroidView(
                         factory = { c ->
-                            PlayerView(c).apply {
-                                useController = false
-                                isClickable = false
-                                isFocusable = false
-                                this.player = player
-                                setShutterBackgroundColor(android.graphics.Color.BLACK)
-                            }
+                            // 用 XML 里的 surface_type=texture_view 的 PlayerView：
+                            // SurfaceView 在独立硬件图层里，Compose 的转场 alpha 管不到它，
+                            // 切页时画面会「啪」地出现/消失。TextureView 跟着视图树走。
+                            (LayoutInflater.from(c).inflate(R.layout.view_player, null) as PlayerView)
+                                .apply {
+                                    isClickable = false
+                                    isFocusable = false
+                                    this.player = player
+                                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                                }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
