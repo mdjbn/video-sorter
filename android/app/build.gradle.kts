@@ -18,7 +18,7 @@ val hasReleaseSigning = keystoreProps.getProperty("storeFile") != null &&
     rootProject.file(keystoreProps.getProperty("storeFile")).exists()
 
 // versionName 是唯一真源，versionCode 由它推导：1.5.0 -> 10500（Android 要求 versionCode 单调递增）
-val appVersionName = "1.5.2"
+val appVersionName = "1.5.3"
 val appVersionCode = appVersionName.split(".").let {
     it[0].toInt() * 10000 + it[1].toInt() * 100 + it[2].toInt()
 }
