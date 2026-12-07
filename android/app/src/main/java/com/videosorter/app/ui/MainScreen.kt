@@ -214,24 +214,11 @@ fun MainScreen(
     Box(Modifier.fillMaxSize()) {
         AmbientBackdrop()
 
-        AnimatedContent(
-            targetState = if (transferOpen) TAB_TRANSFER else tab,
-            transitionSpec = {
-                if (targetState == TAB_TRANSFER || initialState == TAB_TRANSFER) {
-                    (slideInHorizontally(tween(260)) { if (targetState == TAB_TRANSFER) it / 3 else -it / 4 } + fadeIn(tween(200)))
-                        .togetherWith(slideOutHorizontally(tween(240)) { if (targetState == TAB_TRANSFER) -it / 5 else it / 4 } + fadeOut(tween(150)))
-                } else {
-                    // 切页按"往前往后"决定滑入方向：下一页从右边进来，上一页从左边进来。
-                    // 必须用像素算，不能用默认的 { it } 整屏滑：整屏滑在滑动切页时会明显慢半拍。
-                    val forward = targetState > initialState
-                    (slideInHorizontally(tween(240)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(180)))
-                        .togetherWith(slideOutHorizontally(tween(220)) { if (forward) -it / 5 else it / 5 } + fadeOut(tween(150)))
-                }
-            },
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxSize()
-                // 左右滑动切页。放在 AnimatedContent 外层：Main pass 让子页先处理自己的手势，
-                // 子页没消费的滑动才轮到这里（播放页中间区的调速手势会 consume，见 PlayerScreen）。
+                // 左右滑动切页。手势挂在最外层：detectHorizontalDragGestures 走 Main pass，
+                // 子页（chip 行、播放页调速）先处理自己的横向手势，没人消费才轮到这里。
                 .pointerInput(transferOpen, sheets.visible, settingsSub, playerFullscreen) {
                     // 传输页、底部弹层、设置二级页、全屏播放时，左右滑不该切页
                     if (transferOpen || sheets.visible || settingsSub || playerFullscreen) return@pointerInput
@@ -247,141 +234,159 @@ fun MainScreen(
                         onDragCancel = { total = 0f },
                         onDragEnd = {
                             when {
+                                // 0 播放 / 1 视频库 / 2 整理 / 3 设置；传输页是 4，单独一条
                                 total <= -threshold && tab < 3 -> tab += 1
                                 total >= threshold && tab > 0 -> tab -= 1
                             }
                         },
                     )
+                }
+        ) {
+            AnimatedContent(
+                targetState = if (transferOpen) TAB_TRANSFER else tab,
+                transitionSpec = {
+                    if (targetState == TAB_TRANSFER || initialState == TAB_TRANSFER) {
+                        (slideInHorizontally(tween(260)) { if (targetState == TAB_TRANSFER) it / 3 else -it / 4 } + fadeIn(tween(200)))
+                            .togetherWith(slideOutHorizontally(tween(240)) { if (targetState == TAB_TRANSFER) -it / 5 else it / 4 } + fadeOut(tween(150)))
+                    } else {
+                        // 切页按"往前往后"决定滑入方向：下一页从右边进来，上一页从左边进来。
+                        // 必须用像素算，不能用默认的 { it } 整屏滑：整屏滑在滑动切页时会明显慢半拍。
+                        val forward = targetState > initialState
+                        (slideInHorizontally(tween(240)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(180)))
+                            .togetherWith(slideOutHorizontally(tween(220)) { if (forward) -it / 5 else it / 5 } + fadeOut(tween(150)))
+                    }
                 },
-            label = "tab-content",
-        ) { target ->
-            when (target) {
-                0 -> if (!bootResolved) {
-                    Box(Modifier.fillMaxSize().background(Color.Black))
-                } else PlayerScreen(
-                    api = api,
-                    onFullscreenChange = { playerFullscreen = it },
-                    videos = videos,
-                    tags = tags,
-                    counts = counts,
-                    startIndex = playerIndex,
-                    onIndexChange = { idx ->
-                        playerIndex = idx
-                        // 只在用户真的换片时落盘：启动初次的组合不能写，否则会把「第一个视频」覆盖上去
-                        videos.getOrNull(idx)?.let { session.setLastVideoId(it.id, api.base) }
-                    },
-                    onTag = { videoId, tagId -> markTag(videoId, tagId) },
-                    onCreateTag = { name, color ->
-                        scope.launch {
-                            // 建标签现在必须带目标文件夹，而播放页的快捷建标签框没有目录输入。
-                            // 先问服务端要建议目录（根目录/标签名 → 首个源目录/标签名），再建。
-                            runCatching {
-                                val dir = api.tagDefaultDir(name)
-                                if (dir.isBlank()) {
-                                    throw IllegalStateException("还没配置源文件夹，先去设置里加一个再建标签")
+                modifier = Modifier.fillMaxSize(),
+                label = "tab-content",
+            ) { target ->
+                when (target) {
+                    0 -> if (!bootResolved) {
+                        Box(Modifier.fillMaxSize().background(Color.Black))
+                    } else PlayerScreen(
+                        api = api,
+                        onFullscreenChange = { playerFullscreen = it },
+                        videos = videos,
+                        tags = tags,
+                        counts = counts,
+                        startIndex = playerIndex,
+                        onIndexChange = { idx ->
+                            playerIndex = idx
+                            // 只在用户真的换片时落盘：启动初次的组合不能写，否则会把「第一个视频」覆盖上去
+                            videos.getOrNull(idx)?.let { session.setLastVideoId(it.id, api.base) }
+                        },
+                        onTag = { videoId, tagId -> markTag(videoId, tagId) },
+                        onCreateTag = { name, color ->
+                            scope.launch {
+                                // 建标签现在必须带目标文件夹，而播放页的快捷建标签框没有目录输入。
+                                // 先问服务端要建议目录（根目录/标签名 → 首个源目录/标签名），再建。
+                                runCatching {
+                                    val dir = api.tagDefaultDir(name)
+                                    if (dir.isBlank()) {
+                                        throw IllegalStateException("还没配置源文件夹，先去设置里加一个再建标签")
+                                    }
+                                    api.createTag(name, color, dir)
                                 }
-                                api.createTag(name, color, dir)
+                                    .onSuccess { reload(silent = true) }
+                                    .onFailure { if (!authFail(it)) toast(it.message ?: "创建失败", err = true) }
                             }
-                                .onSuccess { reload(silent = true) }
-                                .onFailure { if (!authFail(it)) toast(it.message ?: "创建失败", err = true) }
-                        }
-                    },
-                    toast = ::toast,
-                    sheets = sheets,
-                    onOpenList = { tab = 1 },
-                    onRefresh = { scope.launch { reload(silent = true) } },
-                    onDownload = ::downloadVideo,
-                )
+                        },
+                        toast = ::toast,
+                        sheets = sheets,
+                        onOpenList = { tab = 1 },
+                        onRefresh = { scope.launch { reload(silent = true) } },
+                        onDownload = ::downloadVideo,
+                    )
 
-                1 -> ListScreen(
-                    api = api,
-                    videos = videos,
-                    tags = tags,
-                    loading = loading,
-                    error = error,
-                    status = statusFilter,
-                    selectedTags = tagFilter,
-                    query = libQuery,
-                    onQuery = { libQuery = it },
-                    onStatus = { next ->
-                        applyFilter(next, if (next == "all") emptySet() else tagFilter)
-                    },
-                    onToggleTag = { id ->
-                        val next = if (tagFilter.contains(id)) tagFilter - id else tagFilter + id
-                        applyFilter(statusFilter, next)
-                    },
-                    onOpen = { id ->
-                        val idx = videos.indexOfFirst { it.id == id }
-                        if (idx >= 0) {
-                            playerIndex = idx
-                            tab = 0
-                        }
-                    },
-                    onTag = { videoId, tagId -> markTag(videoId, tagId) },
-                    onRefresh = { scope.launch { reload() } },
-                    onDownload = ::downloadVideo,
-                    onDelete = { v ->
-                        scope.launch {
-                            runCatching { api.deleteVideo(v.id, false) }
-                                .onSuccess { reload(silent = true); toast("已删除记录") }
-                                .onFailure { if (!authFail(it)) toast(it.message ?: "删除失败", err = true) }
-                        }
-                    },
-                    onOpenTransfer = { transferOpen = true },
-                    toast = ::toast,
-                    sheets = sheets,
-                    listState = libListState,
-                    sortKey = sortKey,
-                    sortAsc = sortAsc,
-                    wide = win.wide,
-                    onSort = { key, asc ->
-                        // 换字段时按该字段的常用方向起步；点同一字段则只翻转方向
-                        if (key == sortKey) sortAsc = asc else { sortKey = key; sortAsc = asc }
-                        scope.launch { reload(silent = true) }
-                    },
-                )
+                    1 -> ListScreen(
+                        api = api,
+                        videos = videos,
+                        tags = tags,
+                        loading = loading,
+                        error = error,
+                        status = statusFilter,
+                        selectedTags = tagFilter,
+                        query = libQuery,
+                        onQuery = { libQuery = it },
+                        onStatus = { next ->
+                            applyFilter(next, if (next == "all") emptySet() else tagFilter)
+                        },
+                        onToggleTag = { id ->
+                            val next = if (tagFilter.contains(id)) tagFilter - id else tagFilter + id
+                            applyFilter(statusFilter, next)
+                        },
+                        onOpen = { id ->
+                            val idx = videos.indexOfFirst { it.id == id }
+                            if (idx >= 0) {
+                                playerIndex = idx
+                                tab = 0
+                            }
+                        },
+                        onTag = { videoId, tagId -> markTag(videoId, tagId) },
+                        onRefresh = { scope.launch { reload() } },
+                        onDownload = ::downloadVideo,
+                        onDelete = { v ->
+                            scope.launch {
+                                runCatching { api.deleteVideo(v.id, false) }
+                                    .onSuccess { reload(silent = true); toast("已删除记录") }
+                                    .onFailure { if (!authFail(it)) toast(it.message ?: "删除失败", err = true) }
+                            }
+                        },
+                        onOpenTransfer = { transferOpen = true },
+                        toast = ::toast,
+                        sheets = sheets,
+                        listState = libListState,
+                        sortKey = sortKey,
+                        sortAsc = sortAsc,
+                        wide = win.wide,
+                        onSort = { key, asc ->
+                            // 换字段时按该字段的常用方向起步；点同一字段则只翻转方向
+                            if (key == sortKey) sortAsc = asc else { sortKey = key; sortAsc = asc }
+                            scope.launch { reload(silent = true) }
+                        },
+                    )
 
-                2 -> OrganizeScreen(
-                    api = api,
-                    onToast = { toast(it) },
-                    onOrganized = { scope.launch { reload(silent = true) } },
-                )
+                    2 -> OrganizeScreen(
+                        api = api,
+                        onToast = { toast(it) },
+                        onOrganized = { scope.launch { reload(silent = true) } },
+                    )
 
-                3 -> SettingsScreen(
-                    api = api,
-                    session = session,
-                    tags = tags,
-                    themeMode = themeMode,
-                    onThemeChange = onThemeChange,
-                    counts = counts,
-                    onToast = { toast(it) },
-                    onToastEach = { toastEach(it) },
-                    onRefresh = { scope.launch { reload() } },
-                    onLogout = {
-                        scope.launch { runCatching { api.logout() } }
-                        onLogout()
-                    },
-                    onSwitchServer = onSwitchServer,
-                    onOpenTransfer = { transferOpen = true },
-                    onSubPage = { settingsSub = it },
-                    onChanged = { scope.launch { reload(silent = true) } },
-                    onOpenVideo = { id ->
-                        val idx = videos.indexOfFirst { it.id == id }
-                        if (idx >= 0) {
-                            playerIndex = idx
-                            tab = 0
-                        } else {
-                            toast("这条记录的视频已不在库里")
-                        }
-                    },
-                )
+                    3 -> SettingsScreen(
+                        api = api,
+                        session = session,
+                        tags = tags,
+                        themeMode = themeMode,
+                        onThemeChange = onThemeChange,
+                        counts = counts,
+                        onToast = { toast(it) },
+                        onToastEach = { toastEach(it) },
+                        onRefresh = { scope.launch { reload() } },
+                        onLogout = {
+                            scope.launch { runCatching { api.logout() } }
+                            onLogout()
+                        },
+                        onSwitchServer = onSwitchServer,
+                        onOpenTransfer = { transferOpen = true },
+                        onSubPage = { settingsSub = it },
+                        onChanged = { scope.launch { reload(silent = true) } },
+                        onOpenVideo = { id ->
+                            val idx = videos.indexOfFirst { it.id == id }
+                            if (idx >= 0) {
+                                playerIndex = idx
+                                tab = 0
+                            } else {
+                                toast("这条记录的视频已不在库里")
+                            }
+                        },
+                    )
 
-                else -> TransferScreen(
-                    api = api,
-                    onBack = { transferOpen = false },
-                    onToast = { toast(it) },
-                    onChanged = { scope.launch { reload(silent = true) } },
-                )
+                    else -> TransferScreen(
+                        api = api,
+                        onBack = { transferOpen = false },
+                        onToast = { toast(it) },
+                        onChanged = { scope.launch { reload(silent = true) } },
+                    )
+                }
             }
         }
 
