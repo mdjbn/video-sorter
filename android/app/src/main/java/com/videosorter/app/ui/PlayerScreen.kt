@@ -839,6 +839,8 @@ fun PlayerScreen(
                                 if (middleZone) {
                                     // 中间区：只做左右调速
                                     if (abs(dx) > slop) {
+                                        // 消费掉，别让外层的左右滑切页抢走（切页在 MainScreen）
+                                        ch.consume()
                                         adjustSpeed = (base + dx / speedRange).coerceIn(0.5f, 3f)
                                         player.setPlaybackSpeed(adjustSpeed)
                                         hud = HudSpec(speedText(adjustSpeed), "松手应用该倍速", adjustSpeed / 3f)

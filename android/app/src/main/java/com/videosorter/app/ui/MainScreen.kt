@@ -5,12 +5,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -29,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.videosorter.app.data.Api
@@ -40,6 +40,7 @@ import com.videosorter.app.data.Session
 import com.videosorter.app.data.Tag
 import com.videosorter.app.data.Video
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private const val TAB_TRANSFER = 4
 
@@ -220,11 +221,38 @@ fun MainScreen(
                     (slideInHorizontally(tween(260)) { if (targetState == TAB_TRANSFER) it / 3 else -it / 4 } + fadeIn(tween(200)))
                         .togetherWith(slideOutHorizontally(tween(240)) { if (targetState == TAB_TRANSFER) -it / 5 else it / 4 } + fadeOut(tween(150)))
                 } else {
-                    (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.985f))
-                        .togetherWith(fadeOut(tween(150)) + scaleOut(tween(200), targetScale = 1.01f))
+                    // 切页按"往前往后"决定滑入方向：下一页从右边进来，上一页从左边进来。
+                    // 必须用像素算，不能用默认的 { it } 整屏滑：整屏滑在滑动切页时会明显慢半拍。
+                    val forward = targetState > initialState
+                    (slideInHorizontally(tween(240)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(180)))
+                        .togetherWith(slideOutHorizontally(tween(220)) { if (forward) -it / 5 else it / 5 } + fadeOut(tween(150)))
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                // 左右滑动切页。放在 AnimatedContent 外层：Main pass 让子页先处理自己的手势，
+                // 子页没消费的滑动才轮到这里（播放页中间区的调速手势会 consume，见 PlayerScreen）。
+                .pointerInput(transferOpen, sheets.visible, settingsSub, playerFullscreen) {
+                    // 传输页、底部弹层、设置二级页、全屏播放时，左右滑不该切页
+                    if (transferOpen || sheets.visible || settingsSub || playerFullscreen) return@pointerInput
+                    val threshold = 64.dp.toPx()
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onHorizontalDrag = { change, dx ->
+                            total += dx
+                            // 超过阈值才消费，避免轻扫/抖动把子页的滑动吃掉
+                            if (abs(total) > threshold) change.consume()
+                        },
+                        onDragCancel = { total = 0f },
+                        onDragEnd = {
+                            when {
+                                total <= -threshold && tab < 3 -> tab += 1
+                                total >= threshold && tab > 0 -> tab -= 1
+                            }
+                        },
+                    )
+                },
             label = "tab-content",
         ) { target ->
             when (target) {
