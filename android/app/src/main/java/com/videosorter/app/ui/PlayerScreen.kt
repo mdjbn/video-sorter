@@ -1256,12 +1256,15 @@ fun PlayerScreen(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         val barH by animateDpAsState(if (dragging) 6.dp else 3.5.dp, label = "bar-h")
+                        // 播放页底色永远是黑的（第 600 行 Color.Black），所以进度条和右边的时间
+                        // 不能用 t.ink()——浅色主题下那是近黑的墨色，压在黑底上等于看不见。
+                        // 这里跟文件名/信息行一样统一走白色。
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(barH)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(t.ink(0.2f))
+                                .background(Color.White.copy(alpha = 0.22f))
                         )
                         Box(
                             Modifier
@@ -1281,12 +1284,20 @@ fun PlayerScreen(
                         }
                     }
                     Spacer(Modifier.width(10.dp))
+                    // 时间统一用白色 + 深色描边，和上面文件名/信息行一致
+                    val timeHalo = Shadow(Color(0x99000000), Offset(0f, 1f), 10f)
                     Text(
                         "${fmtDuration(if (dragging) (scrub * duration) else position)} ",
-                        color = t.ink(0.7f),
+                        color = Color.White,
+                        style = TextStyle(shadow = timeHalo),
                         fontSize = 10.sp,
                     )
-                    Text("/ ${fmtDuration(duration.takeIf { it > 0 } ?: v.duration)}", color = t.ink(0.42f), fontSize = 10.sp)
+                    Text(
+                        "/ ${fmtDuration(duration.takeIf { it > 0 } ?: v.duration)}",
+                        color = Color.White.copy(alpha = 0.55f),
+                        style = TextStyle(shadow = timeHalo),
+                        fontSize = 10.sp,
+                    )
                 }
             }
             }
