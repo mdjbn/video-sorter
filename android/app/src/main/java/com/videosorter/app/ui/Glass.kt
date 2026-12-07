@@ -287,13 +287,25 @@ fun GlassIconButton(
 ) {
     val t = tokens()
     val shape = RoundedCornerShape((size * 0.4f).dp)
+    // 这里不要加 shadow：33dp 的控件配 13.2dp 圆角，圆角半径接近尺寸，Compose 的阴影层
+    // 会在半透明底色下面透出一块偏亮的矩形（浅色主题下就是图标底下那块白斑）。
+    // 层次改用「实色底 + 1dp 边框」表达。
+    val base = when {
+        active -> t.accent.copy(alpha = if (t.dark) 0.18f else 0.14f)
+        t.dark -> t.glass
+        else -> Color.White.copy(alpha = 0.78f)
+    }
+    val edge = when {
+        active -> t.accent.copy(alpha = 0.42f)
+        t.dark -> t.glassBorder
+        else -> t.line
+    }
     Box(
         modifier
             .size(size.dp)
-            .shadow(6.dp, shape)
             .clip(shape)
-            .background(if (active) t.accent.copy(alpha = if (t.dark) 0.18f else 0.14f) else t.glass)
-            .border(1.dp, if (active) t.accent.copy(alpha = 0.42f) else t.glassBorder, shape)
+            .background(base)
+            .border(1.dp, edge, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
